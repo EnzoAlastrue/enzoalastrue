@@ -111,6 +111,13 @@ dialog::backdrop{background:#0009}
 .pairs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,160px),1fr));gap:10px;margin-top:18px}
 .pairs div{background:var(--bg);border-radius:14px;padding:12px;display:flex;gap:8px;align-items:center}
 .pairs .v{margin-left:auto;font-size:14px;color:var(--soft);text-align:right}
+.reps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:clamp(16px,3vw,32px);margin-top:28px}
+.reps h3{font-size:19px;margin-bottom:10px}
+.reps ul{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.reps li{display:flex;flex-wrap:wrap;gap:5px;align-items:center;background:var(--bg);border-radius:14px;padding:12px}
+.reps li p{width:100%;font-size:14px;color:var(--soft)}
+.reps .b{width:34px;height:34px;font-size:14px;background:var(--panel);box-shadow:inset 0 0 0 2px var(--line)}
+.reps .st{width:30px;height:30px;font-size:11px;padding-top:3px}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:20px;margin-top:20px}
 .facts b{display:block;font:800 clamp(28px,5vw,40px)/1.1 Archivo,sans-serif;color:var(--blue)}
 :root[data-theme=dark] .facts b{color:#8fa6ff}
@@ -195,7 +202,21 @@ dialog::backdrop{background:#0009}
  </div>
 </section>
 
-<section class="band panel">
+<section class="band panel" id="repetitions">
+ <div class="wrap">
+  <h2>Répétitions depuis 2004</h2>
+  <p class="sub" id="rSub"></p>
+  <div class="facts" id="rFacts"></div>
+  <div class="reps">
+   <div><h3>Mêmes 5 numéros</h3><ul id="r5"></ul></div>
+   <div><h3 id="r4t">Mêmes 4 numéros</h3><ul id="r4"></ul></div>
+   <div><h3 id="r3t">Mêmes 3 numéros</h3><ul id="r3"></ul></div>
+  </div>
+  <p class="src">Mis à jour automatiquement à chaque nouveau tirage. Une combinaison déjà sortie n'a ni plus ni moins de chances de ressortir.</p>
+ </div>
+</section>
+
+<section class="band">
  <div class="wrap">
   <h2>Ce que disent vraiment ces chiffres</h2>
   <div class="facts" id="facts"></div>
@@ -329,6 +350,7 @@ function render(){
  const pt=[...pm].sort((a,b)=>b[1]-a[1]||a[0]-b[0]).slice(0,12);
  $('pSub').textContent=c.draws?`Sur ${nf(c.draws)} tirages (${scope}). Une paire donnée sort en moyenne dans 0,8 % des tirages.`:'';
  $('pairs').innerHTML=pt.map(([k,v])=>`<div>${ball(Math.floor(k/100))}${ball(k%100)}<span class="v">${v} fois<br>${pct(v/c.draws)}</span></div>`).join('');
+ reps();
  /* faits */
  const all=count(R),tA=Math.max(...all.n.slice(1)),bA=Math.min(...all.n.slice(1)),hot=all.n.indexOf(tA),cold=all.n.indexOf(bA);
  const combos=new Set(R.map(r=>r.n.join('-')));
@@ -346,6 +368,33 @@ $('again').addEventListener('click',()=>{
  if(!saved.some(x=>gkey(x)===gkey(k)))saved.unshift(k);
  saved=saved.slice(0,60);bump++;keep();hero();
 });
+/* répétitions de combinaisons (recalculées quand l'historique change) */
+let repsFor=0;
+function reps(){
+ if(repsFor===R.length)return;repsFor=R.length;
+ const full=new Set(R.map(r=>r.n.join('-')+'|'+[...r.s].sort((a,b)=>a-b).join('-')));
+ const five=new Map();for(const r of R){const k=r.n.join('-');if(!five.has(k))five.set(k,[]);five.get(k).push(r)}
+ const sub=(k)=>{const m=new Map();for(const r of R){const n=r.n,idx=k===4?[[0,1,2,3],[0,1,2,4],[0,1,3,4],[0,2,3,4],[1,2,3,4]]:[[0,1,2],[0,1,3],[0,1,4],[0,2,3],[0,2,4],[0,3,4],[1,2,3],[1,2,4],[1,3,4],[2,3,4]];for(const ix of idx){const key=ix.map(i=>n[i]).join('-');if(!m.has(key))m.set(key,[]);m.get(key).push(r.d)}}return m};
+ const s4=sub(4),s3=sub(3);
+ const rep=m=>[...m].filter(([,v])=>v.length>1);
+ const r5=[...five].filter(([,v])=>v.length>1),r4=rep(s4),r3=rep(s3);
+ const fullRep=R.length-full.size;
+ const top=(arr,n)=>{const mx=Math.max(0,...arr.map(([,v])=>v.length));return[mx,arr.filter(([,v])=>v.length===mx).sort((a,b)=>b[1][b[1].length-1].localeCompare(a[1][a[1].length-1])).slice(0,n)]};
+ const [m4,t4]=top(r4,6),[m3,t3]=top(r3,6);
+ const short=d=>{const x=new Date(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6));return x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'})};
+ $('rSub').textContent=`Sur ${nf(R.length)} tirages, combien de fois les mêmes numéros sont-ils ressortis ensemble ?`;
+ $('rFacts').innerHTML=[
+  [nf(fullRep),fullRep?'combinaison(s) gagnante(s) complète(s), 5 numéros + 2 étoiles, déjà sortie(s) deux fois.':'combinaison gagnante complète (5 numéros + 2 étoiles) sortie deux fois : le jackpot n\'a jamais été identique.'],
+  [nf(r5.length),r5.length===1?'fois les mêmes 5 numéros, mais avec des étoiles différentes.':'groupes de 5 numéros ressortis, avec des étoiles différentes.'],
+  [nf(r4.length),`groupes de 4 numéros sortis au moins deux fois, au maximum ${m4} fois.`],
+  [nf(r3.length),`trios sortis au moins deux fois, au maximum ${m3} fois.`],
+ ].map(([a,b])=>`<div><b>${a}</b><p>${b}</p></div>`).join('');
+ $('r5').innerHTML=r5.length?r5.map(([k,v])=>`<li>${k.split('-').map(x=>ball(+x)).join('')}${v.map(r=>`<p>${esc(fmt(r.d))} · étoiles ${r.s.map(x=>star(x)).join('')}</p>`).join('')}</li>`).join(''):'<li><p>Jamais arrivé.</p></li>';
+ $('r4t').textContent=`Mêmes 4 numéros · record ${m4} fois`;
+ $('r4').innerHTML=t4.map(([k,v])=>`<li>${k.split('-').map(x=>ball(+x)).join('')}<p>${v.map(short).join(' · ')}</p></li>`).join('');
+ $('r3t').textContent=`Mêmes 3 numéros · record ${m3} fois`;
+ $('r3').innerHTML=t3.map(([k,v])=>`<li>${k.split('-').map(x=>ball(+x)).join('')}<p>${v.length} fois · dernière : ${short(v[v.length-1])}</p></li>`).join('');
+}
 /* comparaison d'une grille avec tous les tirages passés */
 const TIERS=[[5,2],[5,1],[5,0],[4,2],[4,1],[3,2],[4,0],[2,2],[3,1],[3,0],[1,2],[2,1],[2,0]];
 function compare(g){
