@@ -45,6 +45,19 @@ button,select{font:inherit;font-size:16px;min-height:44px;border-radius:12px;bor
 button:focus-visible,select:focus-visible{outline:3px solid var(--star);outline-offset:2px}
 .hero button{background:#fff;color:#0b1533;border:0;font-weight:600}
 .btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.hist{margin-top:18px;background:#ffffff14;border-radius:16px;padding:14px 16px}
+.hist header{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.hist h3{font-size:18px}
+.hist h4{margin:12px 0 4px;font:600 14px Inter,sans-serif;color:#c9d3ff}
+.hist ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.hist li{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:6px 0;border-top:1px solid #ffffff22}
+.hist .b,.hist .st{width:32px;height:32px;font-size:14px}
+.hist .st{font-size:12px;padding-top:3px}
+.hist .b.hit,.hist .st.hit{background:var(--hit);color:#fff}
+.hist .res{font-size:13px;color:#c9d3ff;width:100%}
+.hist .acts{margin-left:auto;display:flex;gap:6px}
+.hist button{min-height:36px;padding:0 10px;font-size:14px;background:#ffffff22;color:#fff}
+.hist .empty{font-size:14px;color:#c9d3ff;margin-top:6px}
 .ctl{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding-block:10px}
 .ctl .wrap{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .ctl strong{font:700 20px Archivo,sans-serif;min-width:9.5em;text-align:center}
@@ -98,6 +111,10 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--star);outline-
     <p class="lead">Grille tirée au hasard en donnant plus de poids aux numéros et étoiles sortis le plus souvent. Sous chaque boule : sa fréquence de sortie passée.</p>
     <div class="grid-big" id="nGrid"></div>
     <div class="btns"><button id="again" type="button">Autre grille</button><button id="copy" type="button">Copier la grille</button></div>
+    <section class="hist" aria-live="polite">
+     <header><h3>Mes grilles</h3><button id="clear" type="button">Tout effacer</button></header>
+     <div id="hist"></div>
+    </section>
     <p class="odds">Chance de gagner le jackpot avec cette grille : <b>1 sur 139 838 160</b>. C'est exactement la même chance que n'importe quelle autre grille, même 1-2-3-4-5 ★1-2 : chaque tirage est indépendant des précédents. Chance de gagner au moins un petit lot : environ 1 sur 13.</p>
    </div>
    <aside class="side">
@@ -187,7 +204,20 @@ const pct=x=>(x*100).toLocaleString('fr-FR',{maximumFractionDigits:1})+' %';
 let st={};try{st=JSON.parse(localStorage.getItem('em-app')||'{}')}catch(e){}
 let ym=st.ym&&/^\d{6}$/.test(st.ym)?st.ym:TODAY.slice(0,6);
 let meth=['meme','12m','tout','mois'].includes(st.meth)?st.meth:'meme';
-let bump=0;
+let bump=0,saved=[],bumpFor='';
+try{const h=JSON.parse(localStorage.getItem('em-grids')||'{}');if(Array.isArray(h.list))saved=h.list.filter(g=>g&&/^\d{8}$/.test(g.d)&&Array.isArray(g.n)&&g.n.length===5&&Array.isArray(g.s)&&g.s.length===2).slice(0,60);if(/^\d{8}$/.test(h.bumpFor)){bumpFor=h.bumpFor;bump=+h.bump||0}}catch(e){}
+const keep=()=>{try{localStorage.setItem('em-grids',JSON.stringify({list:saved,bump,bumpFor}))}catch(e){}};
+const gkey=g=>g.d+':'+g.n.join(',')+'|'+g.s.join(',');
+function history(){
+ if(!saved.length){$('hist').innerHTML='<p class="empty">Appuie sur « Autre grille » : la grille actuelle sera gardée ici, même après avoir fermé l\'app.</p>';$('clear').hidden=true;return}
+ $('clear').hidden=false;
+ const days=[...new Set(saved.map(g=>g.d))].sort().reverse();
+ $('hist').innerHTML=days.map(d=>{
+  const real=BY.get(d);
+  return`<h4>${esc(fmt(d))}${real?' · résultat connu':''}</h4><ul>${saved.map((g,i)=>[g,i]).filter(([g])=>g.d===d).map(([g,i])=>{
+   const hn=real?g.n.filter(x=>real.n.includes(x)).length:0,hs=real?g.s.filter(x=>real.s.includes(x)).length:0;
+   return`<li>${g.n.map(x=>ball(+x,real&&real.n.includes(+x)?'hit':'')).join('')}${g.s.map(x=>star(+x,real&&real.s.includes(+x)?'hit':'')).join('')}<span class="acts"><button type="button" data-copy="${i}">Copier</button><button type="button" data-del="${i}" aria-label="Supprimer cette grille">✕</button></span>${real?`<span class="res">${hn} numéro${hn>1?'s':''} + ${hs} étoile${hs>1?'s':''} trouvé${hn+hs>1?'s':''}</span>`:''}</li>`}).join('')}</ul>`}).join('');
+}
 const save=()=>{try{localStorage.setItem('em-app',JSON.stringify({ym,meth}))}catch(e){}};
 const addM=(y,k)=>{let Y=+y.slice(0,4),M=+y.slice(4)-1+k;Y+=Math.floor(M/12);M=((M%12)+12)%12;return Y+pad(M+1)};
 const mLabel=y=>MOIS[+y.slice(4)-1]+' '+y.slice(0,4);
@@ -229,7 +259,7 @@ function nextDraw(){
 }
 let curGrid=null;
 function hero(){
- const d=nextDraw();const g=suggest(d,bump);curGrid=g;
+ const d=nextDraw();if(bumpFor!==d){bumpFor=d;bump=0}const g=suggest(d,bump);g.d=d;curGrid=g;history();
  $('nTitle').textContent=fmt(d).replace(/^./,c=>c.toUpperCase());
  const fn=x=>g.c.draws?pct(g.c.n[x]/g.c.draws):'';const fs=x=>g.c.ns?pct(g.c.s[x]/g.c.ns):'';
  $('nGrid').innerHTML=g.n.map(x=>`<div class="ball">${ball(x)}<em>${fn(x)}</em></div>`).join('')+g.s.map(x=>`<div class="ball">${star(x)}<em>${fs(x)}</em></div>`).join('');
@@ -291,7 +321,24 @@ function render(){
 $('prev').addEventListener('click',()=>{ym=addM(ym,-1);render()});
 $('nxt').addEventListener('click',()=>{ym=addM(ym,1);render()});
 $('meth').addEventListener('change',e=>{meth=e.target.value;render()});
-$('again').addEventListener('click',()=>{bump++;hero()});
+$('again').addEventListener('click',()=>{
+ const g=curGrid,k={d:g.d,n:g.n,s:g.s};
+ if(!saved.some(x=>gkey(x)===gkey(k)))saved.unshift(k);
+ saved=saved.slice(0,60);bump++;keep();hero();
+});
+$('hist').addEventListener('click',async e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.del){saved.splice(+b.dataset.del,1);keep();history();return}
+ const g=saved[+b.dataset.copy];if(!g)return;
+ const t=g.n.join(' - ')+'  ★ '+g.s.join(' - ');
+ try{await navigator.clipboard.writeText(t);b.textContent='Copié'}catch(err){b.textContent=t}
+ setTimeout(()=>{b.textContent='Copier'},2000);
+});
+let armed=0;
+$('clear').addEventListener('click',()=>{
+ if(!armed){armed=1;$('clear').textContent='Confirmer ?';setTimeout(()=>{armed=0;$('clear').textContent='Tout effacer'},3000);return}
+ armed=0;saved=[];keep();history();$('clear').textContent='Tout effacer';
+});
 $('copy').addEventListener('click',async()=>{const g=curGrid;const t=g.n.join(' - ')+'  ★ '+g.s.join(' - ');try{await navigator.clipboard.writeText(t);$('copy').textContent='Copié !'}catch(e){$('copy').textContent=t}setTimeout(()=>$('copy').textContent='Copier la grille',2500)});
 document.addEventListener('keydown',e=>{if(e.target.tagName==='SELECT')return;if(e.key==='ArrowLeft')$('prev').click();if(e.key==='ArrowRight')$('nxt').click()});
 /* mise à jour automatique des résultats */
