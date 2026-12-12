@@ -171,8 +171,8 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--star);outline-
 <script>
 {
 const RAW="__DATA__";
-const R=RAW.split(';').map(s=>{const a=s.split(',');return{d:a[0],n:a.slice(1,6).map(Number),s:a.slice(6,8).map(Number)}});
-const BY=new Map(R.map(r=>[r.d,r]));
+let R=RAW.split(';').map(s=>{const a=s.split(',');return{d:a[0],n:a.slice(1,6).map(Number),s:a.slice(6,8).map(Number)}});
+let BY=new Map(R.map(r=>[r.d,r]));
 const STAR0='20160927';
 const MOIS=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 const JOURS=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
@@ -180,7 +180,7 @@ const $=id=>document.getElementById(id);
 const pad=n=>String(n).padStart(2,'0');
 const now=new Date();
 const TODAY=now.getFullYear()+pad(now.getMonth()+1)+pad(now.getDate());
-const LAST=R[R.length-1].d;
+let LAST=R[R.length-1].d;
 const fmt=d=>{const x=new Date(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6));return JOURS[x.getDay()]+' '+x.getDate()+' '+MOIS[x.getMonth()]+' '+x.getFullYear()};
 const nf=n=>n.toLocaleString('fr-FR');
 const pct=x=>(x*100).toLocaleString('fr-FR',{maximumFractionDigits:1})+' %';
@@ -294,9 +294,51 @@ $('meth').addEventListener('change',e=>{meth=e.target.value;render()});
 $('again').addEventListener('click',()=>{bump++;hero()});
 $('copy').addEventListener('click',async()=>{const g=curGrid;const t=g.n.join(' - ')+'  ★ '+g.s.join(' - ');try{await navigator.clipboard.writeText(t);$('copy').textContent='Copié !'}catch(e){$('copy').textContent=t}setTimeout(()=>$('copy').textContent='Copier la grille',2500)});
 document.addEventListener('keydown',e=>{if(e.target.tagName==='SELECT')return;if(e.key==='ArrowLeft')$('prev').click();if(e.key==='ArrowRight')$('nxt').click()});
-$('upd').textContent='Dernier tirage : '+fmt(LAST);
-$('nDraws').textContent=nf(R.length);$('last').textContent=fmt(LAST).replace(/^\S+ /,'');
-render();
+/* mise à jour automatique des résultats */
+const SRC='https://raw.githubusercontent.com/dev-baris/lottery-archive/main/eu/euromillions/results.csv';
+function parse(txt){
+ const L=txt.trim().split(/\r?\n/);if(L[0].trim()!=='date,n1,n2,n3,n4,n5,s1,s2')return null;
+ const out=[];
+ for(const l of L.slice(1)){
+  if(!/^\d{4}-\d{2}-\d{2}(,\d{1,2}){7}$/.test(l.trim()))return null;
+  const a=l.trim().split(','),n=a.slice(1,6).map(Number),s=a.slice(6).map(Number);
+  if(n.some(x=>x<1||x>50)||new Set(n).size<5||s.some(x=>x<1||x>12)||s[0]===s[1])return null;
+  out.push({d:a[0].replace(/-/g,''),n,s});
+ }
+ for(let i=1;i<out.length;i++)if(out[i].d<=out[i-1].d)return null;
+ return out;
+}
+function useRows(rows){
+ if(!rows||rows.length<R.length||rows[rows.length-1].d<LAST)return false;
+ const added=rows[rows.length-1].d>LAST;
+ R=rows;BY=new Map(R.map(r=>[r.d,r]));LAST=R[R.length-1].d;return added;
+}
+function stamp(msg){
+ $('upd').textContent='Dernier tirage : '+fmt(LAST)+(msg?' · '+msg:'');
+ $('nDraws').textContent=nf(R.length);$('last').textContent=fmt(LAST).replace(/^\S+ /,'');
+}
+let busy=false;
+async function refresh(){
+ if(busy)return;busy=true;
+ try{
+  const r=await fetch(SRC+'?t='+Date.now(),{cache:'no-store'});
+  if(!r.ok)throw 0;
+  const txt=await r.text(),rows=parse(txt);
+  if(!rows)throw 0;
+  const prev=LAST,added=useRows(rows);
+  try{localStorage.setItem('em-data',txt)}catch(e){}
+  render();stamp(added?'nouveau tirage ajouté':'à jour');
+  if(window.Android)added?Android.notify(LAST,'Résultat EuroMillions du '+fmt(LAST),BY.get(LAST).n.join(' - ')+'  ★ '+BY.get(LAST).s.join(' - ')):Android.seen(LAST);
+ }catch(e){stamp(!window.Android?'':navigator.onLine===false?'hors ligne':'mise à jour impossible')}
+ busy=false;
+}
+window.refresh=refresh;
+try{const c=localStorage.getItem('em-data');if(c)useRows(parse(c))}catch(e){}
+render();stamp('');
+try{window.Android&&Android.seen(LAST)}catch(e){}
+refresh();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+setInterval(()=>{if(!document.hidden)refresh()},10*60*1000);
 }
 </script>
 </body>

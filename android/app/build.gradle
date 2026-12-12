@@ -1,0 +1,26 @@
+plugins {
+    id 'com.android.application'
+}
+
+def run = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+
+android {
+    namespace 'fr.enzoalastrue.euromillions'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'fr.enzoalastrue.euromillions'
+        minSdk 24
+        targetSdk 35
+        versionCode run
+        versionName "1.0.${run}"
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.work:work-runtime:2.9.1'
+}

@@ -11,3 +11,11 @@ Chaque grille a la même probabilité de gagner le jackpot : 1 sur 139 838 160. 
 - `template.html` : code source (le marqueur `__DATA__` est remplacé par les tirages)
 - `tirages.csv` : historique des tirages (source : github.com/dev-baris/lottery-archive)
 - `index.html` : page générée, à ouvrir directement dans un navigateur
+
+## Mise à jour automatique
+
+Au lancement, au retour dans l'app et toutes les 10 minutes, la page télécharge les derniers tirages depuis l'archive publique ; les données sont vérifiées (format, plages 1-50 et 1-12) avant d'être utilisées, sinon l'app garde les dernières données valides. Après `python3 build.py`, `index.html` contient l'historique à jour.
+
+## App Android
+
+Le projet est dans `android/`. Le workflow `.github/workflows/android.yml` compile l'APK à chaque modification et le publie dans la release `android-latest` du dépôt. L'app vérifie aussi en arrière-plan, le mardi et le vendredi soir, si un nouveau résultat est publié et envoie une notification.
