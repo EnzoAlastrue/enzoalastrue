@@ -57,6 +57,25 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--star);outline-
 .hist .res{font-size:13px;color:#c9d3ff;width:100%}
 .hist .acts{margin-left:auto;display:flex;gap:6px}
 .hist button{min-height:36px;padding:0 10px;font-size:14px;background:#ffffff22;color:#fff}
+dialog{width:min(640px,calc(100% - 24px));max-height:calc(100% - 32px);border:0;border-radius:20px;padding:0;background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:#0009}
+.cmp{padding:20px clamp(16px,4vw,28px) 24px;display:grid;gap:16px}
+.cmp header{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.cmp h2{font-size:clamp(22px,5vw,30px);margin:0}
+.cmp .row{display:flex;flex-wrap:wrap;gap:6px}
+.cmp .big{font:800 clamp(26px,6vw,36px)/1.1 Archivo,sans-serif;color:var(--blue)}
+.tiers{display:grid;gap:6px}
+.tiers div{display:grid;grid-template-columns:8.5em minmax(0,1fr) 3.5em;gap:10px;align-items:center;font-size:14px}
+.tiers .t{height:18px;background:var(--panel);border-radius:5px;overflow:hidden}
+.tiers .t i{display:block;height:100%;background:var(--blue);min-width:2px}
+.tiers .z{color:var(--soft)}
+.tiers b{text-align:right;font-variant-numeric:tabular-nums}
+.bests{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.bests li{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.bests li p{width:100%;font-size:14px;color:var(--soft)}
+.cmp .b{width:34px;height:34px;font-size:14px;background:var(--panel);box-shadow:inset 0 0 0 2px var(--line)}
+.cmp .st{width:34px;height:34px;font-size:12px;padding-top:3px}
+.cmp .b.hit,.cmp .st.hit{background:var(--hit);color:#fff;box-shadow:none}
 .hist .empty{font-size:14px;color:#c9d3ff;margin-top:6px}
 .ctl{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding-block:10px}
 .ctl .wrap{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -110,7 +129,7 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--star);outline-
     <h2 id="nTitle">Prochain tirage</h2>
     <p class="lead">Grille tirée au hasard en donnant plus de poids aux numéros et étoiles sortis le plus souvent. Sous chaque boule : sa fréquence de sortie passée.</p>
     <div class="grid-big" id="nGrid"></div>
-    <div class="btns"><button id="again" type="button">Autre grille</button><button id="copy" type="button">Copier la grille</button></div>
+    <div class="btns"><button id="again" type="button">Autre grille</button><button id="copy" type="button">Copier la grille</button><button id="cmpCur" type="button">Comparer aux anciens tirages</button></div>
     <section class="hist" aria-live="polite">
      <header><h3>Mes grilles</h3><button id="clear" type="button">Tout effacer</button></header>
      <div id="hist"></div>
@@ -185,6 +204,7 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--star);outline-
  </div>
 </section>
 
+<dialog id="cmpBox" aria-labelledby="cmpT"><div class="cmp" id="cmpIn"></div></dialog>
 <script>
 {
 const RAW="__DATA__";
@@ -216,7 +236,7 @@ function history(){
   const real=BY.get(d);
   return`<h4>${esc(fmt(d))}${real?' · résultat connu':''}</h4><ul>${saved.map((g,i)=>[g,i]).filter(([g])=>g.d===d).map(([g,i])=>{
    const hn=real?g.n.filter(x=>real.n.includes(x)).length:0,hs=real?g.s.filter(x=>real.s.includes(x)).length:0;
-   return`<li>${g.n.map(x=>ball(+x,real&&real.n.includes(+x)?'hit':'')).join('')}${g.s.map(x=>star(+x,real&&real.s.includes(+x)?'hit':'')).join('')}<span class="acts"><button type="button" data-copy="${i}">Copier</button><button type="button" data-del="${i}" aria-label="Supprimer cette grille">✕</button></span>${real?`<span class="res">${hn} numéro${hn>1?'s':''} + ${hs} étoile${hs>1?'s':''} trouvé${hn+hs>1?'s':''}</span>`:''}</li>`}).join('')}</ul>`}).join('');
+   return`<li>${g.n.map(x=>ball(+x,real&&real.n.includes(+x)?'hit':'')).join('')}${g.s.map(x=>star(+x,real&&real.s.includes(+x)?'hit':'')).join('')}<span class="acts"><button type="button" data-cmp="${i}">Comparer</button><button type="button" data-copy="${i}">Copier</button><button type="button" data-del="${i}" aria-label="Supprimer cette grille">✕</button></span>${real?`<span class="res">${hn} numéro${hn>1?'s':''} + ${hs} étoile${hs>1?'s':''} trouvé${hn+hs>1?'s':''}</span>`:''}</li>`}).join('')}</ul>`}).join('');
 }
 const save=()=>{try{localStorage.setItem('em-app',JSON.stringify({ym,meth}))}catch(e){}};
 const addM=(y,k)=>{let Y=+y.slice(0,4),M=+y.slice(4)-1+k;Y+=Math.floor(M/12);M=((M%12)+12)%12;return Y+pad(M+1)};
@@ -326,9 +346,32 @@ $('again').addEventListener('click',()=>{
  if(!saved.some(x=>gkey(x)===gkey(k)))saved.unshift(k);
  saved=saved.slice(0,60);bump++;keep();hero();
 });
+/* comparaison d'une grille avec tous les tirages passés */
+const TIERS=[[5,2],[5,1],[5,0],[4,2],[4,1],[3,2],[4,0],[2,2],[3,1],[3,0],[1,2],[2,1],[2,0]];
+function compare(g){
+ const n=g.n.map(Number),s=g.s.map(Number),H={},list=[];
+ for(const r of R){const hn=n.filter(x=>r.n.includes(x)).length,hs=s.filter(x=>r.s.includes(x)).length;H[hn+'+'+hs]=(H[hn+'+'+hs]||0)+1;list.push([hn*10+hs,r,hn,hs])}
+ const won=TIERS.reduce((a,[x,y])=>a+(H[x+'+'+y]||0),0);
+ const mx=Math.max(1,...TIERS.map(([x,y])=>H[x+'+'+y]||0));
+ list.sort((a,b)=>b[0]-a[0]||b[1].d.localeCompare(a[1].d));
+ const best=list.slice(0,5);
+ const lbl=(x,y)=>`${x} numéro${x>1?'s':''}${y?` + ${y} ★`:''}`;
+ $('cmpIn').innerHTML=`<header><h2 id="cmpT">Ta grille face à ${nf(R.length)} tirages</h2><button type="button" id="cmpX" aria-label="Fermer">✕</button></header>
+ <div class="row">${n.map(x=>ball(x)).join('')}${s.map(x=>star(x)).join('')}</div>
+ <div><p class="big">${won?`${nf(won)} fois gagnante`:'Jamais gagnante'}</p><p class="sub">Sur ${nf(R.length)} tirages depuis 2004, elle aurait remporté au moins un petit lot ${nf(won)} fois (${pct(won/R.length)}). Une grille au hasard fait en moyenne 1 fois sur 13 (7,7 %).</p></div>
+ <div><h3 style="font-size:18px;margin-bottom:8px">Par rang de gain</h3><div class="tiers">${TIERS.map(([x,y])=>{const v=H[x+'+'+y]||0;return`<div class="${v?'':'z'}"><span>${lbl(x,y)}</span><p class="t"><i style="width:${v?v/mx*100:0}%"></i></p><b>${v}</b></div>`}).join('')}</div></div>
+ <div><h3 style="font-size:18px;margin-bottom:8px">Ses meilleurs tirages</h3><ul class="bests">${best.map(([,r,hn,hs])=>`<li><p>${esc(fmt(r.d))} · ${lbl(hn,hs)}</p>${r.n.map(x=>ball(x,n.includes(x)?'hit':'')).join('')}${r.s.map(x=>star(x,s.includes(x)?'hit':'')).join('')}</li>`).join('')}</ul></div>
+ <p class="src">En rose : les numéros de ta grille sortis ce jour-là. Avant septembre 2016 il y avait moins d'étoiles (9, puis 11) : les étoiles 10 à 12 ne pouvaient pas sortir. Le rang 2 numéros sans étoile n'existe que depuis mai 2011, il est compté ici sur toute la période.</p>`;
+ $('cmpX').addEventListener('click',()=>$('cmpBox').close());
+ const d=$('cmpBox');if(d.showModal)d.showModal();else d.setAttribute('open','');
+ d.scrollTop=0;
+}
+$('cmpBox').addEventListener('click',e=>{if(e.target===$('cmpBox'))$('cmpBox').close()});
+$('cmpCur').addEventListener('click',()=>compare(curGrid));
 $('hist').addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b)return;
  if(b.dataset.del){saved.splice(+b.dataset.del,1);keep();history();return}
+ if(b.dataset.cmp){const g=saved[+b.dataset.cmp];if(g)compare(g);return}
  const g=saved[+b.dataset.copy];if(!g)return;
  const t=g.n.join(' - ')+'  ★ '+g.s.join(' - ');
  try{await navigator.clipboard.writeText(t);b.textContent='Copié'}catch(err){b.textContent=t}
