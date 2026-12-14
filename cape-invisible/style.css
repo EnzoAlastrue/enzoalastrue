@@ -1,0 +1,194 @@
+:root {
+  --bg: #0b0d12;
+  --panel: rgba(16, 19, 26, 0.82);
+  --line: rgba(255, 255, 255, 0.14);
+  --text: #f2f4f8;
+  --muted: #a3aab8;
+  --accent: #e0322f;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+
+#view {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  touch-action: none;
+}
+
+button, select {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 10px 14px;
+  min-height: 44px;
+  cursor: pointer;
+}
+button:active { transform: scale(0.96); }
+button.primary {
+  background: var(--accent);
+  border-color: transparent;
+  font-weight: 600;
+  padding: 12px 24px;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+  background: radial-gradient(circle at 50% 30%, #1b2030, var(--bg) 70%);
+}
+.overlay h1 { margin: 0; font-size: 28px; }
+.overlay ol { text-align: left; color: var(--muted); max-width: 320px; padding-left: 20px; }
+.error { color: #ff8a80; max-width: 320px; }
+
+header#topbar {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 10px);
+  left: 12px;
+  right: 12px;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  font-size: 14px;
+  pointer-events: none;
+}
+header#topbar span {
+  background: var(--panel);
+  border-radius: 999px;
+  padding: 6px 12px;
+}
+#fps:empty { display: none; }
+#rec { color: #ff5252; font-weight: 700; }
+
+nav#controls {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 10px 12px calc(env(safe-area-inset-bottom) + 14px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.6));
+}
+nav .row {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+nav .row.main { align-items: center; gap: 28px; }
+
+.swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: -2px;
+  background: var(--accent);
+}
+
+button.record {
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  border: 4px solid #fff;
+  background: transparent;
+  display: grid;
+  place-items: center;
+}
+button.record span {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: #ff3b30;
+  transition: all 0.2s;
+}
+button.record.on span { width: 28px; height: 28px; border-radius: 6px; }
+
+.prompt {
+  position: absolute;
+  top: 38%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--panel);
+  border-radius: 16px;
+  padding: 16px 20px;
+  text-align: center;
+  font-size: 20px;
+  font-weight: 600;
+  min-width: 260px;
+}
+.bar { margin-top: 10px; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+#promptBar { height: 100%; width: 0; background: var(--accent); }
+
+.toast {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 60px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--panel);
+  border-radius: 999px;
+  padding: 8px 16px;
+  opacity: 0;
+  transition: opacity 0.25s;
+  pointer-events: none;
+  max-width: 90vw;
+  text-align: center;
+}
+.toast.show { opacity: 1; }
+
+.sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 80%;
+  overflow-y: auto;
+  background: #141822;
+  border-radius: 20px 20px 0 0;
+  padding: 18px 20px calc(env(safe-area-inset-bottom) + 18px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  z-index: 10;
+}
+.sheet h2 { margin: 0; font-size: 18px; }
+.sheet label { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: 14px; }
+.sheet label.check { flex-direction: row; align-items: center; gap: 10px; }
+.sheet .lbl { display: flex; justify-content: space-between; }
+.sheet output { color: var(--text); }
+.sheet input[type="range"] { width: 100%; accent-color: var(--accent); }
+
+[hidden] { display: none !important; }
