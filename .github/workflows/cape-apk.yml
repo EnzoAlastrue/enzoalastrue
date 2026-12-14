@@ -1,0 +1,57 @@
+name: APK Cape invisible
+
+on:
+  push:
+    paths:
+      - "cape-invisible/**"
+      - ".github/workflows/cape-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Tests du moteur
+        working-directory: cape-invisible
+        run: npm test
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+
+      - name: Compiler l'APK
+        working-directory: cape-invisible/android
+        run: gradle assembleRelease --no-daemon
+
+      - name: Renommer l'APK
+        run: cp cape-invisible/android/app/build/outputs/apk/release/app-release.apk cape-invisible.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cape-invisible-apk
+          path: cape-invisible.apk
+
+      - name: Publier dans la release « cape-apk »
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete cape-apk --yes --cleanup-tag || true
+          gh release create cape-apk cape-invisible.apk \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "Cape invisible (APK Android)" \
+            --notes "APK compilé automatiquement depuis la branche ${GITHUB_REF_NAME} (commit ${GITHUB_SHA::7}). Ouvre ce lien sur ton téléphone, télécharge cape-invisible.apk et installe-le."

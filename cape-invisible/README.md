@@ -7,7 +7,26 @@ traitement se fait **sur le téléphone** (aucune image n'est envoyée sur Inter
 Adaptation mobile en JavaScript de
 [ElFamosoBandito/cape-invisible](https://github.com/ElFamosoBandito/cape-invisible) (Python + OpenCV).
 
-## Utiliser
+## Installer l'APK Android
+
+1. Sur ton téléphone, ouvre la page **Releases** du dépôt GitHub et la release
+   **« Cape invisible (APK Android) »** (tag `cape-apk`).
+2. Télécharge `cape-invisible.apk` et ouvre-le.
+3. Android demande d'autoriser l'installation depuis Chrome (ou ton gestionnaire de fichiers) :
+   accepte. Play Protect peut avertir qu'il ne connaît pas l'app : choisis **Installer quand même**.
+4. Ouvre **Cape invisible** et autorise la caméra (et le micro pour les vidéos avec son).
+
+Les photos et vidéos sont enregistrées dans la galerie (`Pictures/Cape invisible` et
+`Movies/Cape invisible`), puis le menu de partage s'ouvre (WhatsApp, etc.).
+
+L'APK est recompilé automatiquement par GitHub Actions
+(`.github/workflows/cape-apk.yml`) à chaque modification du dossier `cape-invisible/`.
+Pour le compiler toi-même : Android Studio → ouvrir `cape-invisible/android`, ou
+`gradle assembleRelease` dans ce dossier avec le SDK Android installé.
+L'APK est signé avec la clé `android/cape.keystore` incluse dans le dépôt, pour que chaque
+nouvelle version s'installe par-dessus l'ancienne. Ne l'utilise pas pour le Play Store.
+
+## Utiliser la version web
 
 1. Ouvre la page de l'app dans **Chrome** sur ton téléphone (elle doit être servie en HTTPS,
    par exemple avec GitHub Pages, voir plus bas).
@@ -77,6 +96,7 @@ npm test
 | `app.js` | Caméra, interface, enregistrement et partage |
 | `index.html`, `style.css` | Interface mobile |
 | `manifest.webmanifest`, `sw.js`, icônes | Installation et fonctionnement hors ligne |
+| `android/` | Projet Android (WebView + enregistrement/partage natif) pour l'APK |
 
 ## Licence
 

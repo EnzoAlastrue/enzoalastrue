@@ -306,8 +306,34 @@ $("stats").addEventListener("change", (e) => {
 
 // ------------------------------------------------------------ Photo et vidéo
 
+/** Dans l'APK : la page tourne dans une WebView qui expose ce pont natif. */
+const android = window.CapeAndroid;
+
+/** Envoie le fichier à l'app Android par morceaux (galerie + menu de partage). */
+async function saveWithAndroid(blob, name) {
+  const CHUNK = 3 * 256 * 1024; // multiple de 3 : chaque morceau base64 est autonome
+  if (!android.begin(name, blob.type)) throw new Error("begin");
+  for (let start = 0; start < blob.size; start += CHUNK) {
+    const bytes = new Uint8Array(await blob.slice(start, start + CHUNK).arrayBuffer());
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    if (!android.append(btoa(binary))) throw new Error("append");
+  }
+  if (!android.finish(true)) throw new Error("finish");
+}
+
 /** Partage le fichier (WhatsApp, Galerie…) ou le télécharge si le partage n'est pas possible. */
 async function saveOrShare(blob, name) {
+  if (android) {
+    try {
+      await saveWithAndroid(blob, name);
+    } catch {
+      toast("Impossible d'enregistrer le fichier.");
+    }
+    return;
+  }
   const file = new File([blob], name, { type: blob.type });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try {
@@ -409,7 +435,7 @@ $("startBtn").addEventListener("click", async () => {
   loop();
 });
 
-if ("serviceWorker" in navigator && location.protocol === "https:") {
+if (!android && "serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 
