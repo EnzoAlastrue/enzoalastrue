@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -22,11 +23,12 @@ import androidx.webkit.WebViewAssetLoader;
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private WebView web;
+    private FrameLayout root;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         root.setBackgroundColor(0xFF1636AD);
         web = new WebView(this);
         root.addView(web);
@@ -88,20 +90,28 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (web.canGoBack()) web.goBack();
-        else super.onBackPressed();
+        // la page ferme d'abord le tiroir ou le panneau ouvert
+        web.evaluateJavascript("!!(window.goBack&&goBack())", closed -> {
+            if (!"true".equals(closed)) MainActivity.super.onBackPressed();
+        });
     }
 
-    /** Appelé depuis la page : Android.seen(date), Android.notify(date, titre, texte). */
+    /** Appelé depuis la page : seen(jeu, date), notify(jeu, date, titre, texte), theme(couleur). */
     private class Bridge {
         @JavascriptInterface
-        public void seen(String date) {
-            Notifs.markSeen(MainActivity.this, date);
+        public void seen(String game, String date) {
+            Notifs.markSeen(MainActivity.this, game, date);
         }
 
         @JavascriptInterface
-        public void notify(String date, String title, String body) {
-            Notifs.showIfNew(MainActivity.this, date, title, body);
+        public void notify(String game, String date, String title, String body) {
+            Notifs.showIfNew(MainActivity.this, game, date, title, body);
+        }
+
+        @JavascriptInterface
+        public void theme(String color) {
+            if (color == null || !color.matches("#[0-9A-Fa-f]{6}")) return;
+            runOnUiThread(() -> root.setBackgroundColor(Color.parseColor(color)));
         }
     }
 }

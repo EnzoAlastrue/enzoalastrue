@@ -4,11 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>EuroMillions fréquences</title>
-<meta name="claude:search" content="Application de statistiques EuroMillions construite sur l'historique des tirages depuis 2004. On choisit un mois pour voir les numéros et étoiles sortis le plus souvent, les paires fréquentes, et un calendrier des mardis et vendredis de tirage avec une grille suggérée pondérée par la fréquence. Style bleu vif avec boules blanches et étoiles jaunes, pensé pour le téléphone. Aussi : générateur de grilles, statistiques de loterie, numéros chauds.">
+<meta name="claude:search" content="Application de statistiques de loterie : EuroMillions et Loto / Grand Loto français, à choisir dans un tiroir latéral. On y voit les numéros sortis le plus souvent par mois, les paires et répétitions, un calendrier des tirages avec une grille suggérée, ses grilles gardées et leur comparaison aux anciens tirages. Bleu vif pour EuroMillions, rouge pour le Loto, pensé pour le téléphone. Aussi : générateur de grilles, numéros chauds.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a1230);--ink:light-dark(#0b1533,#eef1fb);--soft:light-dark(#5a6482,#a9b2d4);--blue:#1f45d1;--deep:light-dark(#1636ad,#14298a);--panel:light-dark(#eef2ff,#121d48);--line:light-dark(#d9def0,#26346c);--star:#ffcc1a;--hit:#e5195e}
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a1230);--ink:light-dark(#0b1533,#eef1fb);--soft:light-dark(#5a6482,#a9b2d4);--blue:#1f45d1;--deep:light-dark(#1636ad,#14298a);--panel:light-dark(#eef2ff,#121d48);--line:light-dark(#d9def0,#26346c);--star:#ffcc1a;--hit:#e5195e;--fact:light-dark(#1f45d1,#8fa6ff);--on:#dbe2ff}
+:root[data-game=loto]{--bg:light-dark(#ffffff,#1a0a0d);--ink:light-dark(#2a0d12,#fbeef0);--soft:light-dark(#7a555b,#d8b0b6);--blue:#cf1429;--deep:light-dark(#b50f22,#7a0d1a);--panel:light-dark(#fdeff0,#321318);--line:light-dark(#f0d3d6,#5a262d);--star:#ffb13d;--hit:#1f45d1;--fact:light-dark(#b50f22,#ff9aa5);--on:#ffe3e6}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
@@ -21,19 +22,20 @@ p{margin:0}
 .hero{background:var(--deep);color:#fff;padding-top:max(22px,env(safe-area-inset-top,0px))}
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .top h1{font-size:20px;font-weight:700}
-.top small{color:#c9d3ff;font-size:14px}
+.top small{color:var(--on);font-size:14px}
 .next{margin-top:clamp(20px,4vw,40px);display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:center}
 .next h2{font-size:clamp(32px,6vw,52px);font-weight:800}
-.next .lead{color:#dbe2ff;margin-top:10px;max-width:46ch}
+.next .lead{color:var(--on);margin-top:10px;max-width:46ch}
 .grid-big{display:flex;flex-wrap:wrap;gap:clamp(5px,1.6vw,14px);margin-top:22px}
 .b,.st{display:inline-grid;place-items:center;font:700 16px/1 Archivo,sans-serif;flex:none}
 .b{width:40px;height:40px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff 0 45%,#dfe5f7 100%);color:#0b1533;box-shadow:0 2px 0 #0002}
 .st{width:40px;height:40px;background:var(--star);color:#3a2a00;clip-path:polygon(50% 0,63% 34%,100% 36%,71% 59%,81% 96%,50% 75%,19% 96%,29% 59%,0 36%,37% 34%);font-size:14px;padding-top:4px}
 .grid-big .b,.grid-big .st{width:clamp(40px,10.5vw,72px);height:clamp(40px,10.5vw,72px);font-size:clamp(17px,3.4vw,28px)}
-.grid-big .st{font-size:clamp(17px,2.8vw,23px);padding-top:8px}
+.grid-big .st:not(.ch){font-size:clamp(17px,2.8vw,23px);padding-top:8px}
+.st.ch{clip-path:none;border-radius:50%;padding-top:0!important}
 .ball{display:grid;justify-items:center;gap:6px}
-.ball em{font-style:normal;font-size:13px;color:#c9d3ff}
-.odds{margin-top:18px;background:#0005;border-radius:14px;padding:14px 16px;font-size:15px;color:#e8ecff}
+.ball em{font-style:normal;font-size:13px;color:var(--on)}
+.odds{margin-top:18px;background:#0005;border-radius:14px;padding:14px 16px;font-size:15px;color:var(--on)}
 .odds b{color:#fff}
 .side{background:#ffffff14;border-radius:18px;padding:18px}
 .side h3{font-size:18px;margin-bottom:10px}
@@ -48,13 +50,13 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--star);outline-
 .hist{margin-top:18px;background:#ffffff14;border-radius:16px;padding:14px 16px}
 .hist header{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .hist h3{font-size:18px}
-.hist h4{margin:12px 0 4px;font:600 14px Inter,sans-serif;color:#c9d3ff}
+.hist h4{margin:12px 0 4px;font:600 14px Inter,sans-serif;color:var(--on)}
 .hist ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .hist li{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:6px 0;border-top:1px solid #ffffff22}
 .hist .b,.hist .st{width:32px;height:32px;font-size:14px}
 .hist .st{font-size:12px;padding-top:3px}
 .hist .b.hit,.hist .st.hit{background:var(--hit);color:#fff}
-.hist .res{font-size:13px;color:#c9d3ff;width:100%}
+.hist .res{font-size:13px;color:var(--on);width:100%}
 .hist .acts{margin-left:auto;display:flex;gap:6px}
 .hist button{min-height:36px;padding:0 10px;font-size:14px;background:#ffffff22;color:#fff}
 dialog{width:min(640px,calc(100% - 24px));max-height:calc(100% - 32px);border:0;border-radius:20px;padding:0;background:var(--bg);color:var(--ink)}
@@ -63,9 +65,9 @@ dialog::backdrop{background:#0009}
 .cmp header{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .cmp h2{font-size:clamp(22px,5vw,30px);margin:0}
 .cmp .row{display:flex;flex-wrap:wrap;gap:6px}
-.cmp .big{font:800 clamp(26px,6vw,36px)/1.1 Archivo,sans-serif;color:var(--blue)}
+.cmp .big{font:800 clamp(26px,6vw,36px)/1.1 Archivo,sans-serif;color:var(--fact)}
 .tiers{display:grid;gap:6px}
-.tiers div{display:grid;grid-template-columns:8.5em minmax(0,1fr) 3.5em;gap:10px;align-items:center;font-size:14px}
+.tiers div{display:grid;grid-template-columns:10.2em minmax(0,1fr) 2.5em;gap:10px;align-items:center;font-size:14px}
 .tiers .t{height:18px;background:var(--panel);border-radius:5px;overflow:hidden}
 .tiers .t i{display:block;height:100%;background:var(--blue);min-width:2px}
 .tiers .z{color:var(--soft)}
@@ -76,7 +78,21 @@ dialog::backdrop{background:#0009}
 .cmp .b{width:34px;height:34px;font-size:14px;background:var(--panel);box-shadow:inset 0 0 0 2px var(--line)}
 .cmp .st{width:34px;height:34px;font-size:12px;padding-top:3px}
 .cmp .b.hit,.cmp .st.hit{background:var(--hit);color:#fff;box-shadow:none}
-.hist .empty{font-size:14px;color:#c9d3ff;margin-top:6px}
+.hist .empty{font-size:14px;color:var(--on);margin-top:6px}
+.top .ttl{display:flex;align-items:center;gap:12px}
+#menu{width:44px;padding:0;display:grid;place-items:center;background:#ffffff22;color:#fff}
+#drawer{margin:0;width:min(330px,86vw);height:100%;max-height:none;border-radius:0 22px 22px 0;padding:max(18px,env(safe-area-inset-top,0px)) 16px 24px}
+#drawer[open]{animation:slide .2s ease-out}
+@keyframes slide{from{transform:translateX(-100%)}}
+@media(prefers-reduced-motion:reduce){#drawer[open]{animation:none}}
+#drawer header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+#drawer h2{font-size:26px;margin:0}
+#drawer nav{display:grid;gap:12px}
+#drawer .g{height:auto;padding:16px;border:0;border-radius:18px;text-align:left;color:#fff;display:grid;gap:4px;font-size:14px;line-height:1.4;opacity:.82}
+#drawer .g b{font:800 21px/1.1 Archivo,sans-serif}
+#drawer .g[aria-current=true]{opacity:1;box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--ink)}
+#drawer .g[data-g=em]{background:#1636ad}#drawer .g[data-g=loto]{background:#b50f22}
+.badge{display:inline-block;background:var(--star);color:#3a2a00;border-radius:99px;padding:3px 12px;font:700 14px/1.5 Archivo,sans-serif}
 .ctl{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding-block:10px}
 .ctl .wrap{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .ctl strong{font:700 20px Archivo,sans-serif;min-width:9.5em;text-align:center}
@@ -119,9 +135,7 @@ dialog::backdrop{background:#0009}
 .reps .b{width:34px;height:34px;font-size:14px;background:var(--panel);box-shadow:inset 0 0 0 2px var(--line)}
 .reps .st{width:30px;height:30px;font-size:11px;padding-top:3px}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:20px;margin-top:20px}
-.facts b{display:block;font:800 clamp(28px,5vw,40px)/1.1 Archivo,sans-serif;color:var(--blue)}
-:root[data-theme=dark] .facts b{color:#8fa6ff}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .facts b{color:#8fa6ff}}
+.facts b{display:block;font:800 clamp(28px,5vw,40px)/1.1 Archivo,sans-serif;color:var(--fact)}
 .src{font-size:13px;color:var(--soft);margin-top:22px}
 .src a{color:inherit}
 @media(max-width:760px){.next,.two{grid-template-columns:minmax(0,1fr)}.ctl{position:static}.ctl strong{min-width:0;flex:1}}
@@ -130,18 +144,19 @@ dialog::backdrop{background:#0009}
 <body>
 <section class="band hero">
  <div class="wrap">
-  <div class="top"><h1>EuroMillions · fréquences</h1><small id="upd"></small></div>
+  <div class="top"><div class="ttl"><button id="menu" type="button" aria-label="Choisir le jeu" aria-haspopup="dialog"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M3 5h16M3 11h16M3 17h16"/></svg></button><h1 id="gName">EuroMillions · fréquences</h1></div><small id="upd"></small></div>
   <div class="next">
    <div>
+    <p id="nBadge" hidden style="margin-bottom:10px"><span class="badge"></span></p>
     <h2 id="nTitle">Prochain tirage</h2>
-    <p class="lead">Grille tirée au hasard en donnant plus de poids aux numéros et étoiles sortis le plus souvent. Sous chaque boule : sa fréquence de sortie passée.</p>
+    <p class="lead">Grille tirée au hasard en donnant plus de poids aux numéros sortis le plus souvent. Sous chaque boule : sa fréquence de sortie passée.</p>
     <div class="grid-big" id="nGrid"></div>
     <div class="btns"><button id="again" type="button">Autre grille</button><button id="copy" type="button">Copier la grille</button><button id="cmpCur" type="button">Comparer aux anciens tirages</button></div>
     <section class="hist" aria-live="polite">
      <header><h3>Mes grilles</h3><button id="clear" type="button">Tout effacer</button></header>
      <div id="hist"></div>
     </section>
-    <p class="odds">Chance de gagner le jackpot avec cette grille : <b>1 sur 139 838 160</b>. C'est exactement la même chance que n'importe quelle autre grille, même 1-2-3-4-5 ★1-2 : chaque tirage est indépendant des précédents. Chance de gagner au moins un petit lot : environ 1 sur 13.</p>
+    <p class="odds" id="odds"></p>
    </div>
    <aside class="side">
     <h3 id="sTitle">Les plus sortis</h3>
@@ -163,6 +178,7 @@ dialog::backdrop{background:#0009}
     <option value="12m">les 12 derniers mois</option>
     <option value="tout">tout l'historique</option>
     <option value="mois">ce mois uniquement</option>
+    <option value="grand" id="mGrand">les Grand Loto uniquement</option>
    </select>
   </label>
  </div>
@@ -171,7 +187,7 @@ dialog::backdrop{background:#0009}
 <section class="band">
  <div class="wrap">
   <h2>Calendrier des tirages</h2>
-  <p class="sub" id="calSub">Tirages le mardi et le vendredi. Pour chaque jour, la grille suggérée n'utilise que les tirages précédant cette date. Pour les tirages passés, les numéros trouvés sont en rose.</p>
+  <p class="sub" id="calSub"></p>
   <div class="cal" id="cal"></div>
  </div>
 </section>
@@ -183,12 +199,12 @@ dialog::backdrop{background:#0009}
   <div class="two">
    <div>
     <div class="bars" id="nBars"></div>
-    <div class="heat" id="heat" aria-label="Fréquence des 50 numéros"></div>
+    <div class="heat" id="heat" aria-label="Fréquence de chaque numéro"></div>
    </div>
    <div>
-    <h3 style="font-size:20px;margin-bottom:12px">Étoiles</h3>
+    <h3 style="font-size:20px;margin-bottom:12px" id="sHead">Étoiles</h3>
     <div class="bars s" id="sBars"></div>
-    <p class="src" id="starNote">Étoiles comptées depuis le 27 septembre 2016, date du passage à 12 étoiles.</p>
+    <p class="src" id="starNote"></p>
    </div>
   </div>
  </div>
@@ -204,7 +220,7 @@ dialog::backdrop{background:#0009}
 
 <section class="band panel" id="repetitions">
  <div class="wrap">
-  <h2>Répétitions depuis 2004</h2>
+  <h2 id="rHead">Répétitions</h2>
   <p class="sub" id="rSub"></p>
   <div class="facts" id="rFacts"></div>
   <div class="reps">
@@ -221,33 +237,67 @@ dialog::backdrop{background:#0009}
   <h2>Ce que disent vraiment ces chiffres</h2>
   <div class="facts" id="facts"></div>
   <p class="sub" style="margin-top:20px">Les écarts entre numéros « chauds » et « froids » sont ceux que le hasard produit naturellement. Une grille issue des fréquences est une façon amusante de choisir ses numéros, pas un moyen d'augmenter ses chances. Jouez avec modération : en France, Joueurs Info Service répond au 09 74 75 13 13.</p>
-  <p class="src">Données : <span id="nDraws"></span> tirages officiels du 13 février 2004 au <span id="last"></span>, archive publique <a href="https://github.com/dev-baris/lottery-archive">dev-baris/lottery-archive</a>.</p>
+  <p class="src">Données : <span id="nDraws"></span> tirages du <span id="first"></span> au <span id="last"></span>. <span id="srcs"></span> Application non officielle, sans lien avec la FDJ.</p>
  </div>
 </section>
 
+<dialog id="drawer" aria-labelledby="drT">
+ <header><h2 id="drT">Jeux</h2><button id="drX" type="button" aria-label="Fermer">✕</button></header>
+ <nav id="games"></nav>
+</dialog>
 <dialog id="cmpBox" aria-labelledby="cmpT"><div class="cmp" id="cmpIn"></div></dialog>
 <script>
 {
-const RAW="__DATA__";
-let R=RAW.split(';').map(s=>{const a=s.split(',');return{d:a[0],n:a.slice(1,6).map(Number),s:a.slice(6,8).map(Number)}});
-let BY=new Map(R.map(r=>[r.d,r]));
-const STAR0='20160927';
+const raw=s=>s.split(';').map(x=>{const a=x.split(',');return{d:a[0],n:a.slice(1,6).map(Number),s:a.slice(6).filter(v=>/^\d+$/.test(v)).map(Number),t:/^[a-z]+$/.test(a[a.length-1])?a[a.length-1]:''}});
+/* tirages spéciaux annoncés, dont le résultat n'est pas encore connu */
+const PLAN={'20261225':'grand'};
+const SPECIAL={grand:'Grand Loto',super:'Super Loto'};
+const GAMES={
+ em:{name:'EuroMillions',N:50,S:12,k:2,star0:'20160927',since:'2004',total:'139 838 160',any:'1 sur 13',anyPct:'7,7 %',exp:'10 %',pair:'0,8 %',cls:'',sep:'  ★ ',hit:'rose',bar:'#1636AD',
+  isDraw:d=>{const w=dow(d);return w===5||(w===2&&d>='20110510')},
+  tiers:[[5,2],[5,1],[5,0],[4,2],[4,1],[3,2],[4,0],[2,2],[3,1],[3,0],[1,2],[2,1],[2,0]],
+  bonus:'Étoiles',full:'5 numéros + 2 étoiles',diff:'avec des étoiles différentes',word:'étoiles',days:'Tirages le mardi et le vendredi.',easy:'1-2-3-4-5 ★ 1-2',
+  got:h=>`${h} étoile${h>1?'s':''}`,lbl:h=>h?` + ${h} ★`:'',tag:(a,b)=>`${a} n° + ${b} ★ trouvés`,
+  sNote:'Étoiles comptées depuis le 27 septembre 2016, date du passage à 12 étoiles.',sNone:'Pas de tirage à 12 étoiles dans cette période.',
+  cNote:"Avant septembre 2016 il y avait moins d'étoiles (9, puis 11) : les étoiles 10 à 12 ne pouvaient pas toutes sortir. Le rang 2 numéros sans étoile n'existe que depuis mai 2011, il est compté ici sur toute la période.",
+  srcs:'Archive publique : <a href="https://github.com/dev-baris/lottery-archive">dev-baris/lottery-archive</a>.',
+  R:raw("__DATA__")},
+ loto:{name:'Loto et Grand Loto',N:49,S:10,k:1,star0:'20081006',since:'2008',total:'19 068 840',any:'1 sur 6',anyPct:'16,7 %',exp:'10,2 %',pair:'0,9 %',cls:'ch',sep:'  Chance ',hit:'bleu',bar:'#B50F22',
+  isDraw:d=>{const w=dow(d);return w===1||w===3||w===6||!!PLAN[d]||!!(BY.get(d)||{}).t},
+  tiers:[[5,1],[5,0],[4,1],[4,0],[3,1],[3,0],[2,1],[2,0],[1,1],[0,1]],
+  bonus:'N° Chance',full:'5 numéros + n° Chance',diff:'avec un n° Chance différent',word:'n° Chance',days:'Tirages le lundi, le mercredi et le samedi, plus les Grand Loto et Super Loto.',easy:'1-2-3-4-5 Chance 1',
+  got:h=>h?'le n° Chance':'pas le n° Chance',lbl:h=>h?' + Chance':'',tag:(a,b)=>`${a} n°${b?' + Chance':''} trouvé${a+b>1?'s':''}`,
+  sNote:'Comptés depuis le 6 octobre 2008, début de la formule à 5 numéros + 1 n° Chance.',sNone:'Pas de tirage dans cette période.',
+  cNote:"Calculé avec les rangs de gain actuels du Loto : ils ont changé en novembre 2019. Le n° Chance seul, ou avec 1 numéro, rapporte aujourd'hui le remboursement de la mise.",
+  srcs:'Archives publiques : <a href="https://github.com/Djice21-dev/loto-fdj">Djice21-dev/loto-fdj</a> (Loto) et <a href="https://github.com/airfilmstudio-collab/lotolabo">lotolabo</a> (Grand Loto, Super Loto).',
+  R:raw("__LOTO__")}
+};
+const dow=d=>new Date(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6)).getDay();
+let game='em';try{const g=localStorage.getItem('jeu');if(GAMES[g])game=g}catch(e){}
+let C,R,BY,LAST;
+function bind(){C=GAMES[game];R=C.R;BY=new Map(R.map(r=>[r.d,r]));LAST=R[R.length-1].d}
+bind();
 const MOIS=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 const JOURS=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
 const $=id=>document.getElementById(id);
 const pad=n=>String(n).padStart(2,'0');
-const now=new Date();
-const TODAY=now.getFullYear()+pad(now.getMonth()+1)+pad(now.getDate());
-let LAST=R[R.length-1].d;
+const ymd=x=>x.getFullYear()+pad(x.getMonth()+1)+pad(x.getDate());
+let TODAY=ymd(new Date());
 const fmt=d=>{const x=new Date(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6));return JOURS[x.getDay()]+' '+x.getDate()+' '+MOIS[x.getMonth()]+' '+x.getFullYear()};
 const nf=n=>n.toLocaleString('fr-FR');
 const pct=x=>(x*100).toLocaleString('fr-FR',{maximumFractionDigits:1})+' %';
-let st={};try{st=JSON.parse(localStorage.getItem('em-app')||'{}')}catch(e){}
-let ym=st.ym&&/^\d{6}$/.test(st.ym)?st.ym:TODAY.slice(0,6);
-let meth=['meme','12m','tout','mois'].includes(st.meth)?st.meth:'meme';
-let bump=0,saved=[],bumpFor='';
-try{const h=JSON.parse(localStorage.getItem('em-grids')||'{}');if(Array.isArray(h.list))saved=h.list.filter(g=>g&&/^\d{8}$/.test(g.d)&&Array.isArray(g.n)&&g.n.length===5&&Array.isArray(g.s)&&g.s.length===2).slice(0,60);if(/^\d{8}$/.test(h.bumpFor)){bumpFor=h.bumpFor;bump=+h.bump||0}}catch(e){}
-const keep=()=>{try{localStorage.setItem('em-grids',JSON.stringify({list:saved,bump,bumpFor}))}catch(e){}};
+let ym,meth,bump,saved,bumpFor;
+/* réglages et grilles gardées, séparés pour chaque jeu */
+function loadState(){
+ let st={},h={};
+ try{st=JSON.parse(localStorage.getItem(game+'-app')||'{}')||{}}catch(e){}
+ try{h=JSON.parse(localStorage.getItem(game+'-grids')||'{}')||{}}catch(e){}
+ ym=/^\d{6}$/.test(st.ym)?st.ym:TODAY.slice(0,6);
+ meth=['meme','12m','tout','mois'].includes(st.meth)||(st.meth==='grand'&&game==='loto')?st.meth:'meme';
+ saved=Array.isArray(h.list)?h.list.filter(g=>g&&/^\d{8}$/.test(g.d)&&Array.isArray(g.n)&&g.n.length===5&&Array.isArray(g.s)&&g.s.length===C.k).slice(0,60):[];
+ bumpFor=/^\d{8}$/.test(h.bumpFor)?h.bumpFor:'';bump=bumpFor?+h.bump||0:0;
+}
+const keep=()=>{try{localStorage.setItem(game+'-grids',JSON.stringify({list:saved,bump,bumpFor}))}catch(e){}};
 const gkey=g=>g.d+':'+g.n.join(',')+'|'+g.s.join(',');
 function history(){
  if(!saved.length){$('hist').innerHTML='<p class="empty">Appuie sur « Autre grille » : la grille actuelle sera gardée ici, même après avoir fermé l\'app.</p>';$('clear').hidden=true;return}
@@ -255,22 +305,22 @@ function history(){
  const days=[...new Set(saved.map(g=>g.d))].sort().reverse();
  $('hist').innerHTML=days.map(d=>{
   const real=BY.get(d);
-  return`<h4>${esc(fmt(d))}${real?' · résultat connu':''}</h4><ul>${saved.map((g,i)=>[g,i]).filter(([g])=>g.d===d).map(([g,i])=>{
+  return`<h4>${esc(fmt(d))}${special(d)?' · '+special(d):''}${real?' · résultat connu':''}</h4><ul>${saved.map((g,i)=>[g,i]).filter(([g])=>g.d===d).map(([g,i])=>{
    const hn=real?g.n.filter(x=>real.n.includes(x)).length:0,hs=real?g.s.filter(x=>real.s.includes(x)).length:0;
-   return`<li>${g.n.map(x=>ball(+x,real&&real.n.includes(+x)?'hit':'')).join('')}${g.s.map(x=>star(+x,real&&real.s.includes(+x)?'hit':'')).join('')}<span class="acts"><button type="button" data-cmp="${i}">Comparer</button><button type="button" data-copy="${i}">Copier</button><button type="button" data-del="${i}" aria-label="Supprimer cette grille">✕</button></span>${real?`<span class="res">${hn} numéro${hn>1?'s':''} + ${hs} étoile${hs>1?'s':''} trouvé${hn+hs>1?'s':''}</span>`:''}</li>`}).join('')}</ul>`}).join('');
+   return`<li>${g.n.map(x=>ball(+x,real&&real.n.includes(+x)?'hit':'')).join('')}${g.s.map(x=>star(+x,real&&real.s.includes(+x)?'hit':'')).join('')}<span class="acts"><button type="button" data-cmp="${i}">Comparer</button><button type="button" data-copy="${i}">Copier</button><button type="button" data-del="${i}" aria-label="Supprimer cette grille">✕</button></span>${real?`<span class="res">Trouvé : ${hn} numéro${hn>1?'s':''}, ${C.got(hs)}</span>`:''}</li>`}).join('')}</ul>`}).join('');
 }
-const save=()=>{try{localStorage.setItem('em-app',JSON.stringify({ym,meth}))}catch(e){}};
+const save=()=>{try{localStorage.setItem(game+'-app',JSON.stringify({ym,meth}))}catch(e){}};
 const addM=(y,k)=>{let Y=+y.slice(0,4),M=+y.slice(4)-1+k;Y+=Math.floor(M/12);M=((M%12)+12)%12;return Y+pad(M+1)};
 const mLabel=y=>MOIS[+y.slice(4)-1]+' '+y.slice(0,4);
 
 /* tirages retenus pour une méthode, un mois de référence et une date limite (exclue) */
 function pick(m,y,before){
  const lo=addM(y,-11)+'00',hi=y+'99',mm=y.slice(4);
- return R.filter(r=>r.d<before&&(m==='tout'||(m==='mois'&&r.d.slice(0,6)===y)||(m==='meme'&&r.d.slice(4,6)===mm)||(m==='12m'&&r.d>=lo&&r.d<=hi)));
+ return R.filter(r=>r.d<before&&(m==='tout'||(m==='grand'&&r.t==='grand')||(m==='mois'&&r.d.slice(0,6)===y)||(m==='meme'&&r.d.slice(4,6)===mm)||(m==='12m'&&r.d>=lo&&r.d<=hi)));
 }
 function count(rows){
- const n=Array(51).fill(0),s=Array(13).fill(0);let ns=0;
- for(const r of rows){for(const x of r.n)n[x]++;if(r.d>=STAR0){ns++;for(const x of r.s)s[x]++}}
+ const n=Array(C.N+1).fill(0),s=Array(C.S+1).fill(0);let ns=0;
+ for(const r of rows){for(const x of r.n)n[x]++;if(r.d>=C.star0){ns++;for(const x of r.s)s[x]++}}
  return{n,s,draws:rows.length,ns};
 }
 function rng(seed){let a=seed>>>0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
@@ -283,24 +333,26 @@ function draw(c,k,max,rnd){
 function suggest(d,extra){
  const c=count(pick(meth,d.slice(0,6),d));
  const g=rng(+d*7+extra*101+meth.length);
- return{n:draw(c.n,5,50,g),s:draw(c.s,2,12,g),c};
+ return{n:draw(c.n,5,C.N,g),s:draw(c.s,C.k,C.S,g),c};
 }
 function drawDays(y){
  const Y=+y.slice(0,4),M=+y.slice(4)-1,out=[];
- for(let d=1;d<=31;d++){const x=new Date(Y,M,d);if(x.getMonth()!==M)break;const w=x.getDay();if(w===2||w===5)out.push(y+pad(d))}
+ for(let d=1;d<=31;d++){const x=new Date(Y,M,d);if(x.getMonth()!==M)break;if(C.isDraw(y+pad(d)))out.push(y+pad(d))}
  return out;
 }
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const ball=(x,cls='')=>`<span class="b ${cls}">${x}</span>`;
-const star=(x,cls='')=>`<span class="st ${cls}">${x}</span>`;
+const star=(x,cls='')=>`<span class="st ${C.cls} ${cls}">${x}</span>`;
+const special=d=>SPECIAL[(BY.get(d)||{}).t||(game==='loto'&&PLAN[d])]||'';
 
 function nextDraw(){
- let d=new Date(now.getFullYear(),now.getMonth(),now.getDate());
- for(let i=0;i<14;i++){const k=d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate());const w=d.getDay();if((w===2||w===5)&&!BY.has(k)&&k>LAST&&k.slice(4)!=='1225')return k;d.setDate(d.getDate()+1)}
+ const d=new Date();
+ for(;;d.setDate(d.getDate()+1)){const k=ymd(d);if(k>LAST&&C.isDraw(k))return k}
 }
 let curGrid=null;
 function hero(){
  const d=nextDraw();if(bumpFor!==d){bumpFor=d;bump=0}const g=suggest(d,bump);g.d=d;curGrid=g;history();
+ $('nBadge').hidden=!special(d);$('nBadge').firstElementChild.textContent=special(d);
  $('nTitle').textContent=fmt(d).replace(/^./,c=>c.toUpperCase());
  const fn=x=>g.c.draws?pct(g.c.n[x]/g.c.draws):'';const fs=x=>g.c.ns?pct(g.c.s[x]/g.c.ns):'';
  $('nGrid').innerHTML=g.n.map(x=>`<div class="ball">${ball(x)}<em>${fn(x)}</em></div>`).join('')+g.s.map(x=>`<div class="ball">${star(x)}<em>${fs(x)}</em></div>`).join('');
@@ -308,56 +360,54 @@ function hero(){
 function render(){
  save();
  $('mName').textContent=mLabel(ym).replace(/^./,c=>c.toUpperCase());
- $('nxt').disabled=ym>=addM(TODAY.slice(0,6),12);$('prev').disabled=ym<='200402';
+ $('nxt').disabled=ym>=addM(TODAY.slice(0,6),12);$('prev').disabled=ym<=R[0].d.slice(0,6);
  $('meth').value=meth;
  hero();
  /* calendrier */
  $('cal').innerHTML=drawDays(ym).map(d=>{
-  const real=BY.get(d),g=suggest(d,0),past=d<=LAST||d<TODAY,xmas=d.slice(4)==='1225';
+  const real=BY.get(d),g=suggest(d,0),past=d<TODAY,sp=special(d);
   let body='',tag='';
   if(real){
    const hn=g.n.filter(x=>real.n.includes(x)).length,hs=g.s.filter(x=>real.s.includes(x)).length;
-   tag=`<span class="tag ${hn+hs?'on':''}">${hn} n° + ${hs} ★ trouvés</span>`;
+   tag=`<span class="tag ${hn+hs?'on':''}">${C.tag(hn,hs)}</span>`;
    body=`<div class="row"><span class="lbl">Résultat officiel</span>${real.n.map(x=>ball(x)).join('')}${real.s.map(x=>star(x)).join('')}</div>
    <div class="row"><span class="lbl">Grille suggérée ce jour-là</span>${g.n.map(x=>ball(x,real.n.includes(x)?'hit':'')).join('')}${g.s.map(x=>star(x,real.s.includes(x)?'hit':'')).join('')}</div>`;
-  }else if(xmas){
-   tag='<span class="tag">Noël</span>';body='<p class="pr">Pas de tirage le 25 décembre les années précédentes : le tirage est en général avancé ou décalé. Vérifiez le calendrier officiel.</p>';
   }else if(past){
-   tag='<span class="tag">résultat absent</span>';body='<p class="pr">Ce tirage n\'est pas dans l\'archive.</p>';
+   tag='<span class="tag">résultat absent</span>';body='<p class="pr">Résultat pas encore publié dans l\'archive, ou absent.</p>';
   }else{
    tag='<span class="tag">à venir</span>';
    body=`<div class="row"><span class="lbl">Grille suggérée</span>${g.n.map(x=>ball(x)).join('')}${g.s.map(x=>star(x)).join('')}</div>
-   <p class="pr">Basée sur ${nf(g.c.draws)} tirages. Chance de jackpot : 1 sur 139 838 160, comme toute grille.</p>`;
+   <p class="pr">Basée sur ${nf(g.c.draws)} tirages. Chance de jackpot : 1 sur ${C.total}, comme toute grille.</p>`;
   }
-  return`<article class="day ${real||past?'past':''} ${d===TODAY?'today':''}"><header><h3>${esc(fmt(d).replace(/ \d{4}$/,''))}</h3>${tag}</header>${body}</article>`;
+  return`<article class="day ${real||past?'past':''} ${d===TODAY?'today':''}"><header><h3>${esc(fmt(d).replace(/ \d{4}$/,''))}</h3>${tag}</header>${sp?`<p><span class="badge">${sp}</span></p>`:''}${body}</article>`;
  }).join('')||'<p>Aucun tirage ce mois-ci.</p>';
  /* fréquences du mois */
  const rows=pick(meth,ym,ym+'99'),c=count(rows);
- const scope={meme:'tous les mois de '+MOIS[+ym.slice(4)-1]+' depuis 2004',['12m']:'les 12 mois jusqu\'à '+mLabel(ym),tout:'tout l\'historique jusqu\'à '+mLabel(ym),mois:mLabel(ym)}[meth];
+ const scope={meme:'tous les mois de '+MOIS[+ym.slice(4)-1]+' depuis '+C.since,grand:'les Grand Loto depuis 2017',['12m']:'les 12 mois jusqu\'à '+mLabel(ym),tout:'tout l\'historique jusqu\'à '+mLabel(ym),mois:mLabel(ym)}[meth];
  $('fTitle').textContent='Numéros les plus sortis : '+scope;
- $('fSub').textContent=c.draws?`${nf(c.draws)} tirages analysés. Avec un hasard parfait, chaque numéro sortirait dans 10 % des tirages.`:'Aucun tirage dans cette période : choisissez une autre analyse ou un autre mois.';
+ $('fSub').textContent=c.draws?`${nf(c.draws)} tirages analysés. Avec un hasard parfait, chaque numéro sortirait dans ${C.exp} des tirages.`:'Aucun tirage dans cette période : choisissez une autre analyse ou un autre mois.';
  const last=x=>{for(let i=R.length-1,k=0;i>=0;i--){if(R[i].d>ym+'99')continue;if(R[i].n.includes(x))return k;k++}return'–'};
- const top=[...Array(50).keys()].map(i=>i+1).sort((a,b)=>c.n[b]-c.n[a]||a-b);
+ const top=[...Array(C.N).keys()].map(i=>i+1).sort((a,b)=>c.n[b]-c.n[a]||a-b);
  const mx=Math.max(1,...c.n);
  $('nBars').innerHTML=top.slice(0,10).map(x=>`<div>${ball(x)}<p class="t"><i style="width:${c.n[x]/mx*100}%"></i></p><span class="v">${c.n[x]} fois · ${c.draws?pct(c.n[x]/c.draws):''}</span></div>`).join('');
- $('heat').innerHTML=Array.from({length:50},(_,i)=>{const x=i+1,k=c.n[x]/mx,p=Math.round(k*90);return`<div title="${x} : ${c.n[x]} fois, absent depuis ${last(x)} tirages" style="background:color-mix(in srgb,var(--blue) ${p}%,var(--bg));color:${p>45?'#fff':'var(--ink)'}">${x}</div>`}).join('');
- const ts=[...Array(12).keys()].map(i=>i+1).sort((a,b)=>c.s[b]-c.s[a]||a-b),sm=Math.max(1,...c.s);
- $('sBars').innerHTML=c.ns?ts.slice(0,6).map(x=>`<div>${star(x)}<p class="t"><i style="width:${c.s[x]/sm*100}%"></i></p><span class="v">${c.s[x]} fois · ${pct(c.s[x]/c.ns)}</span></div>`).join(''):'<p class="sub">Pas de tirage à 12 étoiles dans cette période.</p>';
- $('sTitle').textContent='Les plus sortis · '+(meth==='meme'?'mois de '+MOIS[+ym.slice(4)-1]:meth==='mois'?mLabel(ym):meth==='12m'?'12 derniers mois':'historique');
- $('sList').innerHTML=top.slice(0,5).map(x=>`<li>${ball(x)}<p class="bar"><i style="width:${c.n[x]/mx*100}%"></i></p><span>${c.n[x]} fois</span></li>`).join('')+ts.slice(0,2).map(x=>`<li>${star(x)}<p class="bar"><i style="width:${c.s[x]/sm*100}%"></i></p><span>${c.s[x]} fois</span></li>`).join('');
+ $('heat').innerHTML=Array.from({length:C.N},(_,i)=>{const x=i+1,k=c.n[x]/mx,p=Math.round(k*90);return`<div title="${x} : ${c.n[x]} fois, absent depuis ${last(x)} tirages" style="background:color-mix(in srgb,var(--blue) ${p}%,var(--bg));color:${p>45?'#fff':'var(--ink)'}">${x}</div>`}).join('');
+ const ts=[...Array(C.S).keys()].map(i=>i+1).sort((a,b)=>c.s[b]-c.s[a]||a-b),sm=Math.max(1,...c.s);
+ $('sBars').innerHTML=c.ns?ts.slice(0,6).map(x=>`<div>${star(x)}<p class="t"><i style="width:${c.s[x]/sm*100}%"></i></p><span class="v">${c.s[x]} fois · ${pct(c.s[x]/c.ns)}</span></div>`).join(''):`<p class="sub">${C.sNone}</p>`;
+ $('sTitle').textContent='Les plus sortis · '+(meth==='meme'?'mois de '+MOIS[+ym.slice(4)-1]:meth==='mois'?mLabel(ym):meth==='12m'?'12 derniers mois':meth==='grand'?'Grand Loto':'historique');
+ $('sList').innerHTML=top.slice(0,5).map(x=>`<li>${ball(x)}<p class="bar"><i style="width:${c.n[x]/mx*100}%"></i></p><span>${c.n[x]} fois</span></li>`).join('')+ts.slice(0,c.ns?2:0).map(x=>`<li>${star(x)}<p class="bar"><i style="width:${c.s[x]/sm*100}%"></i></p><span>${c.s[x]} fois</span></li>`).join('');
  /* paires */
  const pm=new Map();for(const r of rows){const n=r.n;for(let i=0;i<5;i++)for(let j=i+1;j<5;j++){const k=n[i]*100+n[j];pm.set(k,(pm.get(k)||0)+1)}}
  const pt=[...pm].sort((a,b)=>b[1]-a[1]||a[0]-b[0]).slice(0,12);
- $('pSub').textContent=c.draws?`Sur ${nf(c.draws)} tirages (${scope}). Une paire donnée sort en moyenne dans 0,8 % des tirages.`:'';
+ $('pSub').textContent=c.draws?`Sur ${nf(c.draws)} tirages (${scope}). Une paire donnée sort en moyenne dans ${C.pair} des tirages.`:'';
  $('pairs').innerHTML=pt.map(([k,v])=>`<div>${ball(Math.floor(k/100))}${ball(k%100)}<span class="v">${v} fois<br>${pct(v/c.draws)}</span></div>`).join('');
  reps();
  /* faits */
  const all=count(R),tA=Math.max(...all.n.slice(1)),bA=Math.min(...all.n.slice(1)),hot=all.n.indexOf(tA),cold=all.n.indexOf(bA);
  const combos=new Set(R.map(r=>r.n.join('-')));
  $('facts').innerHTML=[
-  [nf(R.length),'tirages depuis 2004, et '+(combos.size===R.length?'jamais deux fois les mêmes 5 numéros.':(R.length-combos.size===1?'une seule fois les mêmes 5 numéros sortis deux fois.':nf(R.length-combos.size)+' fois les mêmes 5 numéros ressortis.'))],
-  [`${hot} : ${pct(tA/R.length)}`,`numéro le plus sorti de l'histoire, contre ${pct(bA/R.length)} pour le ${cold}, le moins sorti. Attendu : 10 %.`],
-  ['139 838 160','combinaisons possibles, toutes avec la même probabilité à chaque tirage.'],
+  [nf(R.length),'tirages depuis '+C.since+', et '+(combos.size===R.length?'jamais deux fois les mêmes 5 numéros.':(R.length-combos.size===1?'une seule fois les mêmes 5 numéros sortis deux fois.':nf(R.length-combos.size)+' fois les mêmes 5 numéros ressortis.'))],
+  [`${hot} : ${pct(tA/R.length)}`,`numéro le plus sorti de l'histoire, contre ${pct(bA/R.length)} pour le ${cold}, le moins sorti. Attendu : ${C.exp}.`],
+  [C.total,'combinaisons possibles, toutes avec la même probabilité à chaque tirage.'],
  ].map(([a,b])=>`<div><b>${a}</b><p>${b}</p></div>`).join('');
 }
 $('prev').addEventListener('click',()=>{ym=addM(ym,-1);render()});
@@ -369,9 +419,9 @@ $('again').addEventListener('click',()=>{
  saved=saved.slice(0,60);bump++;keep();hero();
 });
 /* répétitions de combinaisons (recalculées quand l'historique change) */
-let repsFor=0;
+let repsFor='';
 function reps(){
- if(repsFor===R.length)return;repsFor=R.length;
+ if(repsFor===game+R.length)return;repsFor=game+R.length;
  const full=new Set(R.map(r=>r.n.join('-')+'|'+[...r.s].sort((a,b)=>a-b).join('-')));
  const five=new Map();for(const r of R){const k=r.n.join('-');if(!five.has(k))five.set(k,[]);five.get(k).push(r)}
  const sub=(k)=>{const m=new Map();for(const r of R){const n=r.n,idx=k===4?[[0,1,2,3],[0,1,2,4],[0,1,3,4],[0,2,3,4],[1,2,3,4]]:[[0,1,2],[0,1,3],[0,1,4],[0,2,3],[0,2,4],[0,3,4],[1,2,3],[1,2,4],[1,3,4],[2,3,4]];for(const ix of idx){const key=ix.map(i=>n[i]).join('-');if(!m.has(key))m.set(key,[]);m.get(key).push(r.d)}}return m};
@@ -384,33 +434,32 @@ function reps(){
  const short=d=>{const x=new Date(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6));return x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'})};
  $('rSub').textContent=`Sur ${nf(R.length)} tirages, combien de fois les mêmes numéros sont-ils ressortis ensemble ?`;
  $('rFacts').innerHTML=[
-  [nf(fullRep),fullRep?'combinaison(s) gagnante(s) complète(s), 5 numéros + 2 étoiles, déjà sortie(s) deux fois.':'combinaison gagnante complète (5 numéros + 2 étoiles) sortie deux fois : le jackpot n\'a jamais été identique.'],
-  [nf(r5.length),r5.length===1?'fois les mêmes 5 numéros, mais avec des étoiles différentes.':'groupes de 5 numéros ressortis, avec des étoiles différentes.'],
+  [nf(fullRep),fullRep?`fois une combinaison gagnante complète (${C.full}) est ressortie à l'identique.`:`combinaison gagnante complète (${C.full}) sortie deux fois : le jackpot n'a jamais été identique.`],
+  [nf(r5.length),r5.length?`groupe${r5.length>1?'s':''} de 5 numéros ressorti${r5.length>1?'s':''}${fullRep?'':', mais '+C.diff}.`:'groupe de 5 numéros ressorti : jamais arrivé.'],
   [nf(r4.length),`groupes de 4 numéros sortis au moins deux fois, au maximum ${m4} fois.`],
   [nf(r3.length),`trios sortis au moins deux fois, au maximum ${m3} fois.`],
  ].map(([a,b])=>`<div><b>${a}</b><p>${b}</p></div>`).join('');
- $('r5').innerHTML=r5.length?r5.map(([k,v])=>`<li>${k.split('-').map(x=>ball(+x)).join('')}${v.map(r=>`<p>${esc(fmt(r.d))} · étoiles ${r.s.map(x=>star(x)).join('')}</p>`).join('')}</li>`).join(''):'<li><p>Jamais arrivé.</p></li>';
+ $('r5').innerHTML=r5.length?r5.map(([k,v])=>`<li>${k.split('-').map(x=>ball(+x)).join('')}${v.map(r=>`<p>${esc(fmt(r.d))} · ${C.word} ${r.s.map(x=>star(x)).join('')}</p>`).join('')}</li>`).join(''):'<li><p>Jamais arrivé.</p></li>';
  $('r4t').textContent=`Mêmes 4 numéros · record ${m4} fois`;
  $('r4').innerHTML=t4.map(([k,v])=>`<li>${k.split('-').map(x=>ball(+x)).join('')}<p>${v.map(short).join(' · ')}</p></li>`).join('');
  $('r3t').textContent=`Mêmes 3 numéros · record ${m3} fois`;
  $('r3').innerHTML=t3.map(([k,v])=>`<li>${k.split('-').map(x=>ball(+x)).join('')}<p>${v.length} fois · dernière : ${short(v[v.length-1])}</p></li>`).join('');
 }
 /* comparaison d'une grille avec tous les tirages passés */
-const TIERS=[[5,2],[5,1],[5,0],[4,2],[4,1],[3,2],[4,0],[2,2],[3,1],[3,0],[1,2],[2,1],[2,0]];
 function compare(g){
  const n=g.n.map(Number),s=g.s.map(Number),H={},list=[];
  for(const r of R){const hn=n.filter(x=>r.n.includes(x)).length,hs=s.filter(x=>r.s.includes(x)).length;H[hn+'+'+hs]=(H[hn+'+'+hs]||0)+1;list.push([hn*10+hs,r,hn,hs])}
- const won=TIERS.reduce((a,[x,y])=>a+(H[x+'+'+y]||0),0);
- const mx=Math.max(1,...TIERS.map(([x,y])=>H[x+'+'+y]||0));
+ const won=C.tiers.reduce((a,[x,y])=>a+(H[x+'+'+y]||0),0);
+ const mx=Math.max(1,...C.tiers.map(([x,y])=>H[x+'+'+y]||0));
  list.sort((a,b)=>b[0]-a[0]||b[1].d.localeCompare(a[1].d));
  const best=list.slice(0,5);
- const lbl=(x,y)=>`${x} numéro${x>1?'s':''}${y?` + ${y} ★`:''}`;
+ const lbl=(x,y)=>`${x} numéro${x>1?'s':''}${C.lbl(y)}`;
  $('cmpIn').innerHTML=`<header><h2 id="cmpT">Ta grille face à ${nf(R.length)} tirages</h2><button type="button" id="cmpX" aria-label="Fermer">✕</button></header>
  <div class="row">${n.map(x=>ball(x)).join('')}${s.map(x=>star(x)).join('')}</div>
- <div><p class="big">${won?`${nf(won)} fois gagnante`:'Jamais gagnante'}</p><p class="sub">Sur ${nf(R.length)} tirages depuis 2004, elle aurait remporté au moins un petit lot ${nf(won)} fois (${pct(won/R.length)}). Une grille au hasard fait en moyenne 1 fois sur 13 (7,7 %).</p></div>
- <div><h3 style="font-size:18px;margin-bottom:8px">Par rang de gain</h3><div class="tiers">${TIERS.map(([x,y])=>{const v=H[x+'+'+y]||0;return`<div class="${v?'':'z'}"><span>${lbl(x,y)}</span><p class="t"><i style="width:${v?v/mx*100:0}%"></i></p><b>${v}</b></div>`}).join('')}</div></div>
+ <div><p class="big">${won?`${nf(won)} fois gagnante`:'Jamais gagnante'}</p><p class="sub">Sur ${nf(R.length)} tirages depuis ${C.since}, elle aurait remporté au moins un petit lot ${nf(won)} fois (${pct(won/R.length)}). Une grille au hasard fait en moyenne ${C.any.replace('1 sur','1 fois sur')} (${C.anyPct}).</p></div>
+ <div><h3 style="font-size:18px;margin-bottom:8px">Par rang de gain</h3><div class="tiers">${C.tiers.map(([x,y])=>{const v=H[x+'+'+y]||0;return`<div class="${v?'':'z'}"><span>${lbl(x,y)}</span><p class="t"><i style="width:${v?v/mx*100:0}%"></i></p><b>${v}</b></div>`}).join('')}</div></div>
  <div><h3 style="font-size:18px;margin-bottom:8px">Ses meilleurs tirages</h3><ul class="bests">${best.map(([,r,hn,hs])=>`<li><p>${esc(fmt(r.d))} · ${lbl(hn,hs)}</p>${r.n.map(x=>ball(x,n.includes(x)?'hit':'')).join('')}${r.s.map(x=>star(x,s.includes(x)?'hit':'')).join('')}</li>`).join('')}</ul></div>
- <p class="src">En rose : les numéros de ta grille sortis ce jour-là. Avant septembre 2016 il y avait moins d'étoiles (9, puis 11) : les étoiles 10 à 12 ne pouvaient pas sortir. Le rang 2 numéros sans étoile n'existe que depuis mai 2011, il est compté ici sur toute la période.</p>`;
+ <p class="src">En ${C.hit} : les numéros de ta grille sortis ce jour-là. ${C.cNote}</p>`;
  $('cmpX').addEventListener('click',()=>$('cmpBox').close());
  const d=$('cmpBox');if(d.showModal)d.showModal();else d.setAttribute('open','');
  d.scrollTop=0;
@@ -422,7 +471,7 @@ $('hist').addEventListener('click',async e=>{
  if(b.dataset.del){saved.splice(+b.dataset.del,1);keep();history();return}
  if(b.dataset.cmp){const g=saved[+b.dataset.cmp];if(g)compare(g);return}
  const g=saved[+b.dataset.copy];if(!g)return;
- const t=g.n.join(' - ')+'  ★ '+g.s.join(' - ');
+ const t=g.n.join(' - ')+C.sep+g.s.join(' - ');
  try{await navigator.clipboard.writeText(t);b.textContent='Copié'}catch(err){b.textContent=t}
  setTimeout(()=>{b.textContent='Copier'},2000);
 });
@@ -431,10 +480,11 @@ $('clear').addEventListener('click',()=>{
  if(!armed){armed=1;$('clear').textContent='Confirmer ?';setTimeout(()=>{armed=0;$('clear').textContent='Tout effacer'},3000);return}
  armed=0;saved=[];keep();history();$('clear').textContent='Tout effacer';
 });
-$('copy').addEventListener('click',async()=>{const g=curGrid;const t=g.n.join(' - ')+'  ★ '+g.s.join(' - ');try{await navigator.clipboard.writeText(t);$('copy').textContent='Copié !'}catch(e){$('copy').textContent=t}setTimeout(()=>$('copy').textContent='Copier la grille',2500)});
-document.addEventListener('keydown',e=>{if(e.target.tagName==='SELECT')return;if(e.key==='ArrowLeft')$('prev').click();if(e.key==='ArrowRight')$('nxt').click()});
+$('copy').addEventListener('click',async()=>{const g=curGrid;const t=g.n.join(' - ')+C.sep+g.s.join(' - ');try{await navigator.clipboard.writeText(t);$('copy').textContent='Copié !'}catch(e){$('copy').textContent=t}setTimeout(()=>$('copy').textContent='Copier la grille',2500)});
+document.addEventListener('keydown',e=>{if(e.target.tagName==='SELECT'||document.querySelector('dialog[open]'))return;if(e.key==='ArrowLeft')$('prev').click();if(e.key==='ArrowRight')$('nxt').click()});
 /* mise à jour automatique des résultats */
-const SRC='https://raw.githubusercontent.com/dev-baris/lottery-archive/main/eu/euromillions/results.csv';
+const GH='https://raw.githubusercontent.com/';
+const SRC={em:GH+'dev-baris/lottery-archive/main/eu/euromillions/results.csv',loto:GH+'Djice21-dev/loto-fdj/main/docs/data/draws.json',spec:GH+'airfilmstudio-collab/lotolabo/main/data.json'};
 function parse(txt){
  const L=txt.trim().split(/\r?\n/);if(L[0].trim()!=='date,n1,n2,n3,n4,n5,s1,s2')return null;
  const out=[];
@@ -447,34 +497,92 @@ function parse(txt){
  for(let i=1;i<out.length;i++)if(out[i].d<=out[i-1].d)return null;
  return out;
 }
-function useRows(rows){
- if(!rows||rows.length<R.length||rows[rows.length-1].d<LAST)return false;
- const added=rows[rows.length-1].d>LAST;
- R=rows;BY=new Map(R.map(r=>[r.d,r]));LAST=R[R.length-1].d;return added;
+const okLoto=(d,n,s)=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&Array.isArray(n)&&n.length===5&&new Set(n).size===5&&n.every(x=>Number.isInteger(x)&&x>=1&&x<=49)&&Number.isInteger(s)&&s>=1&&s<=10;
+const lotoRow=(d,n,s,t)=>({d:d.replace(/-/g,''),n:[...n].sort((a,b)=>a-b),s:[s],t});
+/* ajoute les nouveaux tirages du Loto à ceux déjà connus ; null si une ligne est invalide */
+function mergeLoto(list){
+ const m=new Map(GAMES.loto.R.map(r=>[r.d,r]));
+ for(const r of list){if(!r)return null;m.set(r.d,r)}
+ return[...m.values()].sort((a,b)=>a.d<b.d?-1:1);
+}
+const parseLoto=txt=>{const j=JSON.parse(txt);return Array.isArray(j)&&j.length>2000?mergeLoto(j.map(x=>okLoto(x.date,x.boules,x.chance)&&lotoRow(x.date,x.boules,x.chance,''))):null};
+const parseSpec=list=>Array.isArray(list)?mergeLoto(list.filter(x=>x[0]>='2008-10-06'&&SPECIAL[x[3]]).map(x=>okLoto(x[0],x[1],x[2])&&lotoRow(x[0],x[1],x[2],x[3]))):null;
+/* remplace l'historique d'un jeu ; vrai si un tirage plus récent est arrivé */
+function useRows(id,rows){
+ const g=GAMES[id],old=g.R[g.R.length-1].d;
+ if(!rows||rows.length<g.R.length||rows[rows.length-1].d<old)return false;
+ g.R=rows;if(id===game)bind();
+ return rows[rows.length-1].d>old;
 }
 function stamp(msg){
  $('upd').textContent='Dernier tirage : '+fmt(LAST)+(msg?' · '+msg:'');
- $('nDraws').textContent=nf(R.length);$('last').textContent=fmt(LAST).replace(/^\S+ /,'');
+ $('nDraws').textContent=nf(R.length);$('first').textContent=fmt(R[0].d).replace(/^\S+ /,'');$('last').textContent=fmt(LAST).replace(/^\S+ /,'');
 }
-let busy=false;
+const get=async u=>{const r=await fetch(u+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw 0;return r.text()};
+const store=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+/* Grand Loto et Super Loto : fichier plus lourd, demandé seulement si un résultat manque ou tous les 3 jours */
+let specAt=0;try{specAt=+localStorage.getItem('loto-spec-at')||0}catch(e){}
+async function refreshSpec(){
+ const miss=Object.keys(PLAN).some(d=>d<=TODAY&&!GAMES.loto.R.some(r=>r.d===d)),age=Date.now()-specAt;
+ if(age<(miss?30*6e4:3*864e5))return false;
+ const list=JSON.parse(await get(SRC.spec)).FAM.spec,rows=parseSpec(list);
+ if(!rows)throw 0;
+ specAt=Date.now();store('loto-spec-at',specAt);
+ store('loto-spec',JSON.stringify(list.filter(x=>x[0]>='2008-10-06').map(x=>x.slice(0,4))));
+ return useRows('loto',rows);
+}
+const busy={};
 async function refresh(){
- if(busy)return;busy=true;
+ const id=game;if(busy[id])return;busy[id]=true;
+ TODAY=ymd(new Date());
+ let msg='';
  try{
-  const r=await fetch(SRC+'?t='+Date.now(),{cache:'no-store'});
-  if(!r.ok)throw 0;
-  const txt=await r.text(),rows=parse(txt);
+  const txt=await get(SRC[id]),rows=id==='em'?parse(txt):parseLoto(txt);
   if(!rows)throw 0;
-  const prev=LAST,added=useRows(rows);
-  try{localStorage.setItem('em-data',txt)}catch(e){}
-  render();stamp(added?'nouveau tirage ajouté':'à jour');
-  if(window.Android)added?Android.notify(LAST,'Résultat EuroMillions du '+fmt(LAST),BY.get(LAST).n.join(' - ')+'  ★ '+BY.get(LAST).s.join(' - ')):Android.seen(LAST);
- }catch(e){stamp(!window.Android?'':navigator.onLine===false?'hors ligne':'mise à jour impossible')}
- busy=false;
+  let added=useRows(id,rows);
+  store(id+'-data',txt);
+  if(id==='loto')try{added=await refreshSpec()||added}catch(e){}
+  msg=added?'nouveau tirage ajouté':'à jour';
+  const g=GAMES[id],r=g.R[g.R.length-1];
+  if(window.Android)added?Android.notify(id,r.d,'Résultat '+(SPECIAL[r.t]||(id==='em'?'EuroMillions':'Loto'))+' du '+fmt(r.d),r.n.join(' - ')+g.sep+r.s.join(' - ')):Android.seen(id,r.d);
+ }catch(e){msg=!window.Android?'':navigator.onLine===false?'hors ligne':'mise à jour impossible'}
+ busy[id]=false;
+ if(id===game){render();stamp(msg)}
 }
 window.refresh=refresh;
-try{const c=localStorage.getItem('em-data');if(c)useRows(parse(c))}catch(e){}
-render();stamp('');
-try{window.Android&&Android.seen(LAST)}catch(e){}
+
+/* tiroir et changement de jeu */
+function drawer(){
+ $('games').innerHTML=Object.keys(GAMES).map(id=>{const g=GAMES[id],r=g.R[g.R.length-1];return`<button type="button" class="g" data-g="${id}" aria-current="${id===game}"><b>${g.name}</b><span>${g.full}</span><span>Résultat du ${fmt(r.d).replace(/ \d{4}$/,'')}<br>${r.n.join(' - ')}${g.sep}${r.s.join(' - ')}</span></button>`}).join('');
+ $('drawer').showModal();
+}
+function setGame(id){
+ game=id;store('jeu',id);bind();loadState();
+ document.documentElement.dataset.game=id;
+ $('gName').textContent=C.name+(id==='em'?' · fréquences':'');
+ $('odds').innerHTML=`Chance de gagner le jackpot avec cette grille : <b>1 sur ${C.total}</b>. C'est exactement la même chance que n'importe quelle autre grille, même ${C.easy} : chaque tirage est indépendant des précédents. Chance de gagner au moins un petit lot${id==='loto'?' ou le remboursement':''} : environ ${C.any}.`;
+ $('calSub').textContent=`${C.days} Pour chaque jour, la grille suggérée n'utilise que les tirages précédant cette date. Pour les tirages passés, les numéros trouvés sont en ${C.hit}.`;
+ $('sHead').textContent=C.bonus;$('starNote').textContent=C.sNote;$('srcs').innerHTML=C.srcs;
+ $('rHead').textContent='Répétitions depuis '+C.since;
+ $('mGrand').hidden=$('mGrand').disabled=id!=='loto';
+ try{window.Android&&Android.theme(C.bar)}catch(e){}
+ render();stamp('');
+}
+$('menu').addEventListener('click',drawer);
+$('drX').addEventListener('click',()=>$('drawer').close());
+$('drawer').addEventListener('click',e=>{
+ if(e.target===$('drawer')){const b=$('drawer').getBoundingClientRect();if(e.clientX>b.right)$('drawer').close();return}
+ const b=e.target.closest('[data-g]');if(!b)return;
+ $('drawer').close();if(b.dataset.g!==game){setGame(b.dataset.g);scrollTo(0,0);refresh()}
+});
+/* bouton retour d'Android : ferme d'abord le panneau ouvert */
+window.goBack=()=>{const d=document.querySelector('dialog[open]');if(d)d.close();return!!d};
+
+try{const c=localStorage.getItem('em-data');if(c)useRows('em',parse(c))}catch(e){}
+try{const c=localStorage.getItem('loto-data');if(c)useRows('loto',parseLoto(c))}catch(e){}
+try{const c=localStorage.getItem('loto-spec');if(c)useRows('loto',parseSpec(JSON.parse(c)))}catch(e){}
+setGame(game);
+try{if(window.Android)for(const id in GAMES)Android.seen(id,GAMES[id].R[GAMES[id].R.length-1].d)}catch(e){}
 refresh();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 setInterval(()=>{if(!document.hidden)refresh()},10*60*1000);

@@ -27,6 +27,7 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/dev-baris/lottery-archive/main/eu/euromillions/results.csv -o /tmp/tirages.csv \
             && head -1 /tmp/tirages.csv | grep -qx 'date,n1,n2,n3,n4,n5,s1,s2' \
             && cp /tmp/tirages.csv apps/euromillions/tirages.csv || echo "Archive injoignable : copie du dépôt utilisée"
+          python3 apps/euromillions/maj_loto.py || echo "Archives Loto injoignables : copie du dépôt utilisée"
           python3 apps/euromillions/build.py
 
       - name: Compiler l'APK
