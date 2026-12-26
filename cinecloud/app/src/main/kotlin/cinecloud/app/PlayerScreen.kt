@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -31,8 +32,10 @@ fun PlayerScreen(ui: PlayerUi, actions: PlayerActions, video: View) {
     var tracks by remember { mutableStateOf(false) }
     var drag by remember { mutableStateOf<Float?>(null) }
     var touched by remember { mutableIntStateOf(0) }
+    // Respecte le réglage d'accessibilité « Temps pour agir ».
+    val hideAfter = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(4000, containsControls = true) ?: 4000
     LaunchedEffect(controls, ui.playing, tracks, drag, touched) {
-        if (controls && ui.playing && !tracks && drag == null) { delay(4000); controls = false }
+        if (controls && ui.playing && !tracks && drag == null) { delay(hideAfter); controls = false }
     }
     fun act(f: () -> Unit) { touched++; f() }
 

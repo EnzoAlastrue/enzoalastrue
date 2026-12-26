@@ -3,6 +3,7 @@ package cinecloud.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,7 +25,8 @@ fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Appli toujours sombre : icônes système claires.
+        enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         setContent {
             AppTheme {
                 val state by repo.state.collectAsStateWithLifecycle()

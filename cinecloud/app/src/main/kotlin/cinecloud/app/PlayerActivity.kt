@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
 import androidx.core.content.ContextCompat
@@ -77,7 +78,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Appli toujours sombre : icônes système claires.
+        enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -95,7 +97,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             }.build()
         ContextCompat.registerReceiver(this, unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
 
-        vlc = LibVLC(this, listOf("--network-caching=4000", "--audio-time-stretch"))
+        vlc = LibVLC(this, arrayListOf("--network-caching=4000", "--audio-time-stretch").apply { if (BuildConfig.DEBUG) add("-vv") })
         player = MediaPlayer(vlc)
         player.setEventListener(::onEvent)
         video = VLCVideoLayout(this)
