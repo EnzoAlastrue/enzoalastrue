@@ -46,6 +46,24 @@ class AppTest {
         assertNull(v.read("absent"))
     }
 
+    @Test fun `apercus seulement sans affiche sure`() {
+        fun meta(exact: Boolean) = Meta(1, "Heat", 1995, "", "/p", null, 7.0, exact)
+        val id = lib.movies.single().id
+        fun need(metas: Map<String, Meta?>) = State(library = lib, data = UserData(metas = metas)).needPreview.map { it.handle }
+        assertEquals(listOf("d"), need(emptyMap()))
+        assertEquals(listOf("d"), need(mapOf(id to meta(true))))
+        assertEquals(listOf("d", "c"), need(mapOf(id to meta(false))))
+        assertEquals(listOf("d", "c"), need(mapOf(id to null)))
+    }
+
+    @Test fun `ecran de preparation`() {
+        var skipped = false
+        rule.setContent { AppTheme { PreparingScreen(Preparing(12, 80, true)) { skipped = true } } }
+        rule.onNodeWithText("12 sur 80").assertIsDisplayed()
+        rule.onNodeWithText("Continuer pendant ce temps").performClick()
+        assertEquals(true, skipped)
+    }
+
     @Test fun `images d'apercu gardees telles quelles`() {
         val items = listOf(byteArrayOf(1, 2, 3), ByteArray(0), ByteArray(70_000) { it.toByte() })
         assertEquals(items.map { it.toList() }, Previews.unpack(Previews.pack(items)).map { it.toList() })

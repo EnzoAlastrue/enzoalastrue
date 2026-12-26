@@ -37,6 +37,8 @@ data class State(
     val loaded: Boolean = false,
     val loggedIn: Boolean = false,
     val refreshing: Boolean = false,
+    /** Recherches TMDB en cours. */
+    val searching: Int = 0,
     val library: Library = Library.build(emptyList()),
     val data: UserData = UserData(),
     val message: String? = null,
@@ -56,6 +58,11 @@ data class State(
                 Resume(n.files[0], s.id, title(s), "S${n.season} É${n.number}", data.progress[n.files[0].handle]?.fraction ?: 0f)
             } else Resume(file, s.id, title(s), "S${e.season} É${e.number}", p.fraction)
         }
+    }
+
+    /** Vidéos montrées par leurs images, faute d'affiche sûre. */
+    val needPreview: List<MegaFile> by lazy {
+        library.unsorted + library.movies.filter { it.id in data.metas && data.metas[it.id]?.exact != true }.flatMap { it.files }
     }
 
     fun title(m: Movie) = data.metas[m.id]?.title ?: m.title
@@ -189,6 +196,7 @@ class Repo(
                     (NameParser.parse(f.path) as? Parsed.Movie)?.let { p -> add("u:${f.handle}" to { tmdb.movie(p.title, null) }) }
                 }
             }.filter { it.first !in s.data.metas }
+            _state.update { it.copy(searching = it.searching + 1) }
             try {
                 jobs.chunked(20).forEach { chunk ->
                     val found = coroutineScope {
@@ -208,6 +216,8 @@ class Repo(
                 say("La clé TMDB est refusée : vérifie-la dans les réglages.")
             } catch (_: IOException) {
                 // Pas grave : on réessaiera au prochain rafraîchissement.
+            } finally {
+                _state.update { it.copy(searching = maxOf(0, it.searching - 1)) }
             }
         }
     }

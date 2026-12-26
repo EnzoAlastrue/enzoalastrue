@@ -34,6 +34,8 @@ class Vault(private val dir: File, private val key: () -> SecretKey = ::keystore
         try { out.write(data); f.finishWrite(out) } catch (e: Exception) { f.failWrite(out); throw e }
     }
 
+    @Synchronized fun has(name: String) = File(dir, "$name.bin").exists()
+
     @Synchronized fun clear() { dir.listFiles()?.forEach { it.delete() } }
 
     @Synchronized fun delete(name: String) = file(name).delete()

@@ -26,6 +26,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import cinecloud.core.*
 import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
@@ -101,6 +105,19 @@ private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
     LaunchedEffect(state.message) { state.message?.let { snack.showSnackbar(it); repo.say(null) } }
     BackHandler(stack.isNotEmpty() || tab != 0) { if (stack.isNotEmpty()) back() else tab = 0 }
 
+    val owner = LocalLifecycleOwner.current
+    val ready = !state.refreshing && state.searching == 0
+    LaunchedEffect(previews, ready, state.needPreview) {
+        // Suspendu pendant la lecture d'un film, pour lui laisser toute la connexion.
+        if (previews != null && ready) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { previews.prepare(state.needPreview) }
+    }
+    val preparing = previews?.preparing?.collectAsStateWithLifecycle()?.value
+    var skipped by remember { mutableStateOf(false) }
+    if (preparing?.firstTime == true && !skipped) {
+        PreparingScreen(preparing, Modifier.safeDrawingPadding()) { skipped = true }
+        return
+    }
+
     val top = stack.lastOrNull()
     val movie = (top as? Screen.MovieInfo)?.let { s -> state.library.movies.firstOrNull { it.id == s.id } }
     val series = (top as? Screen.SeriesInfo)?.let { s -> state.library.series.firstOrNull { it.id == s.id } }
@@ -133,7 +150,8 @@ private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
             }
         },
     ) { pad ->
-        val body = Modifier.fillMaxSize().padding(pad)
+        if (preparing != null) LinearProgressIndicator({ preparing.done.toFloat() / preparing.total }, Modifier.padding(top = pad.calculateTopPadding()).fillMaxWidth())
+        val body = Modifier.fillMaxSize().padding(pad).padding(top = if (preparing != null) 4.dp else 0.dp)
         when {
             movie != null -> MovieScreen(state, movie, body, onPlay) { fix = Fix(movie.files.map { it.handle }, movie.files[0].name, Override(movie.title, movie.year)) }
             series != null -> SeriesScreen(state, series, repo, body, onPlay) { e ->

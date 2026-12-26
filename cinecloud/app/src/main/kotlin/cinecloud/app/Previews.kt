@@ -10,72 +10,145 @@ import android.os.Build
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import cinecloud.core.BlockReader
 import cinecloud.core.MegaFile
+import cinecloud.core.StreamServer
 import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
-import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 val LocalPreviews = staticCompositionLocalOf<Previews?> { null }
 
 sealed interface Preview {
     data class Frames(val images: List<ImageBitmap>) : Preview
-    data class Missing(val reason: String, val retry: Boolean = false) : Preview
+    data class Missing(val reason: String, val retry: Boolean = false, val network: Boolean = false) : Preview
 }
 
-/** Quelques images tirées de chaque vidéo, gardées chiffrées dans le cache de l'appli. */
-class Previews(private val context: Context, private val vault: Vault, private val read: (MegaFile, Long, Int) -> ByteArray) {
-    private val memory = LruCache<String, Preview>(24)
-    private val oneAtATime = Mutex()
+data class Preparing(val done: Int, val total: Int, val firstTime: Boolean)
 
+/** Quelques images tirées de chaque vidéo, préparées une fois et gardées chiffrées sur l'appareil. */
+class Previews(
+    private val context: Context,
+    private val vault: Vault,
+    private val oldVault: Vault, // aperçus de la version 1.1
+    private val read: (MegaFile, Long, Int) -> ByteArray,
+) {
+    private val memory = object : LruCache<String, Preview>((Runtime.getRuntime().maxMemory() / 4096).toInt()) {
+        override fun sizeOf(key: String, value: Preview) =
+            1 + ((value as? Preview.Frames)?.images?.sumOf { it.width * it.height * 2 / 1024 } ?: 0)
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val running = HashMap<String, Deferred<Preview>>()
+    private val visible = Semaphore(1)
+    @Volatile private var account = 0
+    private val _preparing = MutableStateFlow<Preparing?>(null)
+    val preparing = _preparing.asStateFlow()
+
+    /** Pour une vidéo à l'écran : passe devant la préparation générale. */
     suspend fun load(file: MegaFile): Preview = memory[file.handle] ?: withContext(Dispatchers.IO) {
-        stored(file) ?: oneAtATime.withLock {
-            stored(file) ?: if (context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered)
-                Preview.Missing("Aperçu en Wi-Fi seulement", retry = true)
-            // Une fois commencé, on finit : sinon les données déjà chargées seraient perdues.
-            else withContext(NonCancellable) { extract(file) }
+        stored(file) ?: if (metered()) Preview.Missing("Aperçu en Wi-Fi seulement", retry = true)
+        else visible.withPermit { stored(file) ?: extractOnce(file) }
+    }
+
+    /** Prépare tout ce qui manque, [WORKERS] vidéos à la fois. S'arrête à la fin de la vidéo en cours si on l'annule. */
+    suspend fun prepare(files: List<MegaFile>) = withContext(Dispatchers.IO) {
+        val todo = files.filter { !vault.has(it.handle) && !migrate(it) }
+        if (todo.isEmpty()) return@withContext
+        while (metered()) delay(10_000)
+        val first = !vault.has(READY)
+        val next = AtomicInteger()
+        val done = AtomicInteger()
+        val stop = AtomicBoolean()
+        _preparing.value = Preparing(0, todo.size, first)
+        try {
+            coroutineScope {
+                repeat(WORKERS) {
+                    launch {
+                        while (isActive && !stop.get() && !metered()) {
+                            val file = todo.getOrNull(next.getAndIncrement()) ?: break
+                            val result = if (vault.has(file.handle)) null else extractOnce(file)
+                            // Quota ou réseau : inutile d'insister sur les suivantes.
+                            if ((result as? Preview.Missing)?.network == true) stop.set(true)
+                            _preparing.value = Preparing(done.incrementAndGet(), todo.size, first)
+                        }
+                    }
+                }
+            }
+            if (!stop.get()) runCatching { vault.writeBytes(READY, ByteArray(0)) }
+        } finally {
+            _preparing.value = null
         }
     }
 
-    fun clear() { memory.evictAll(); vault.clear() }
+    fun clear() { account++; memory.evictAll(); vault.clear(); oldVault.clear() }
 
-    private fun stored(file: MegaFile): Preview? = vault.readBytes(file.handle)?.let { show(file, unpack(it)) }
+    private fun metered() = context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+
+    private fun migrate(file: MegaFile): Boolean {
+        val old = oldVault.readBytes(file.handle) ?: return false
+        return runCatching { vault.writeBytes(file.handle, old); oldVault.delete(file.handle) }.isSuccess
+    }
+
+    private fun stored(file: MegaFile): Preview? {
+        if (!vault.has(file.handle)) migrate(file)
+        return vault.readBytes(file.handle)?.let { show(file, unpack(it)) }
+    }
 
     private fun show(file: MegaFile, jpegs: List<ByteArray>): Preview {
-        val images = jpegs.mapNotNull { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+        val light = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+        val images = jpegs.mapNotNull { BitmapFactory.decodeByteArray(it, 0, it.size, light)?.asImageBitmap() }
         return (if (images.isEmpty()) Preview.Missing("Aperçu impossible") else Preview.Frames(images)).also { memory.put(file.handle, it) }
     }
 
+    /** Une seule extraction par vidéo ; une fois commencée elle va au bout, pour ne pas perdre les données chargées. */
+    private suspend fun extractOnce(file: MegaFile): Preview {
+        val job = synchronized(running) {
+            running.getOrPut(file.handle) {
+                scope.async { try { extract(file) } finally { synchronized(running) { running.remove(file.handle) } } }
+            }
+        }
+        return job.await()
+    }
+
     private fun extract(file: MegaFile): Preview {
-        val source = Source(file)
+        val owner = account
+        val blocks = BlockReader(file.size, BUDGET * 2) { start, length -> read(file, start, length) }
+        val source = object : MediaDataSource() {
+            override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int) = blocks.readAt(position, buffer, offset, size)
+            override fun getSize() = file.size
+            override fun close() = Unit
+        }
         val jpegs = mutableListOf<ByteArray>()
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(source)
             val ms = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
             for (percent in POINTS) {
-                val frame = frame(retriever, ms * 1000 * percent / 100) ?: continue
-                jpegs += ByteArrayOutputStream().also { frame.compress(Bitmap.CompressFormat.JPEG, 75, it) }.toByteArray()
-                if (source.failed || source.spent > BUDGET) break
+                val frame = frame(retriever, ms * 1000 * percent / 100)
+                if (blocks.error != null) break
+                if (frame != null) jpegs += ByteArrayOutputStream().also { frame.compress(Bitmap.CompressFormat.JPEG, 75, it) }.toByteArray()
+                if (blocks.spent > BUDGET) break
             }
         } catch (_: RuntimeException) {
             // Format qu'Android ne sait pas ouvrir : le lecteur VLC, lui, peut y arriver.
@@ -83,8 +156,10 @@ class Previews(private val context: Context, private val vault: Vault, private v
             retriever.release()
         }
         // Panne de réseau ou quota : on ne retient pas l'échec, on réessaiera.
-        if (source.failed && jpegs.isEmpty()) return Preview.Missing("Aperçu indisponible")
-        runCatching { vault.writeBytes(file.handle, pack(jpegs)) }
+        val error = blocks.error
+        if (error != null && jpegs.isEmpty())
+            return Preview.Missing(if (error is StreamServer.QuotaException) "Quota MEGA atteint" else "Aperçu indisponible", network = true)
+        if (owner == account) runCatching { vault.writeBytes(file.handle, pack(jpegs)) }
         return show(file, jpegs)
     }
 
@@ -96,37 +171,11 @@ class Previews(private val context: Context, private val vault: Vault, private v
         return Bitmap.createScaledBitmap(full, (full.width * scale).toInt().coerceAtLeast(1), (full.height * scale).toInt().coerceAtLeast(1), true)
     }
 
-    /** Donne à Android un accès direct au fichier MEGA, par blocs, avec un plafond de données. */
-    private inner class Source(private val file: MegaFile) : MediaDataSource() {
-        var failed = false; private set
-        var spent = 0L; private set
-        private val blocks = object : LinkedHashMap<Long, ByteArray>(16, 0.75f, true) {
-            override fun removeEldestEntry(e: MutableMap.MutableEntry<Long, ByteArray>) = size > 24
-        }
-
-        @Synchronized override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-            if (position >= file.size) return -1
-            val index = position / BLOCK
-            val block = blocks[index] ?: run {
-                if (failed || spent > BUDGET * 2) throw IOException("Aperçu trop coûteux")
-                val data = try { read(file, index * BLOCK, BLOCK) } catch (e: IOException) { failed = true; throw e }
-                spent += data.size
-                data.also { blocks[index] = it }
-            }
-            val from = (position - index * BLOCK).toInt()
-            val n = minOf(size, block.size - from)
-            block.copyInto(buffer, offset, from, from + n)
-            return n
-        }
-
-        override fun getSize() = file.size
-        override fun close() = Unit
-    }
-
     companion object {
-        private val POINTS = listOf(10, 25, 40, 55, 70, 85)
+        private val POINTS = listOf(15, 35, 60, 80)
         private const val WIDTH = 480
-        private const val BLOCK = 256 * 1024
+        private const val WORKERS = 3
+        private const val READY = "pret"
         private const val BUDGET = 20_000_000L
 
         fun pack(items: List<ByteArray>): ByteArray = ByteArrayOutputStream().also { b ->
@@ -160,5 +209,19 @@ fun VideoPreview(file: MegaFile, modifier: Modifier) {
             else -> Text(if (p is Preview.Missing) p.reason else "Aperçu…", Modifier.padding(8.dp), textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+/** Écran du tout premier chargement. On peut aussi le laisser continuer derrière. */
+@Composable
+fun PreparingScreen(p: Preparing, modifier: Modifier = Modifier, skip: () -> Unit) {
+    val view = LocalView.current
+    DisposableEffect(view) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
+    Column(modifier.fillMaxSize().padding(32.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+        Text("Préparation de tes aperçus", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        LinearProgressIndicator({ p.done.toFloat() / p.total }, Modifier.fillMaxWidth())
+        Text("${p.done} sur ${p.total}")
+        Text("Ce chargement ne se fait qu'une fois. Garde l'appli ouverte et reste en Wi-Fi.", textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(skip) { Text("Continuer pendant ce temps") }
     }
 }
