@@ -1,0 +1,399 @@
+package cinecloud.app
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import cinecloud.core.*
+import coil.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+sealed interface Screen {
+    data class MovieInfo(val id: String) : Screen
+    data class SeriesInfo(val id: String) : Screen
+    data object Search : Screen
+    data object Settings : Screen
+}
+
+/** Fichiers à corriger, avec les valeurs de départ du formulaire. */
+class Fix(val handles: List<String>, val name: String, val start: Override)
+
+@Composable
+fun Root(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
+    when {
+        !state.loaded -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+        !state.loggedIn -> LoginScreen(state.message, repo::login)
+        else -> Browser(state, repo, onPlay)
+    }
+}
+
+@Composable
+fun LoginScreen(notice: String?, login: suspend (String, String, String?) -> Unit) {
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var askCode by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(notice) }
+    val scope = rememberCoroutineScope()
+    Box(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 420.dp).padding(top = 48.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("CinéCloud", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
+            Text("Connecte ton compte MEGA pour retrouver tes films et séries.")
+            OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text("E-mail MEGA") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+            OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Mot de passe") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+            if (askCode) OutlinedTextField(code, { v -> code = v.filter(Char::isDigit).take(6) }, Modifier.fillMaxWidth(),
+                label = { Text("Code à 6 chiffres") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Button({
+                busy = true; error = null
+                scope.launch {
+                    try { login(email, password, code.ifBlank { null }) }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: MegaException) { if (e.needsMfa) askCode = true; error = e.message }
+                    catch (_: Exception) { error = "Connexion à MEGA impossible. Vérifie ton réseau." }
+                    finally { busy = false }
+                }
+            }, Modifier.fillMaxWidth(), enabled = !busy && email.isNotBlank() && password.isNotEmpty() && (!askCode || code.length == 6)) {
+                Text(if (busy) "Connexion…" else "Se connecter")
+            }
+            Text("Tes identifiants sont envoyés uniquement à MEGA. Le mot de passe n'est pas enregistré, et l'appli ne modifie jamais tes fichiers.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
+    val stack = remember { mutableStateListOf<Screen>() }
+    var tab by remember { mutableIntStateOf(0) }
+    var fix by remember { mutableStateOf<Fix?>(null) }
+    val open: (Screen) -> Unit = { stack.add(it) }
+    val back: () -> Unit = { stack.removeLastOrNull() }
+    val snack = remember { SnackbarHostState() }
+    LaunchedEffect(state.message) { state.message?.let { snack.showSnackbar(it); repo.say(null) } }
+    BackHandler(stack.isNotEmpty() || tab != 0) { if (stack.isNotEmpty()) back() else tab = 0 }
+
+    val top = stack.lastOrNull()
+    val movie = (top as? Screen.MovieInfo)?.let { s -> state.library.movies.firstOrNull { it.id == s.id } }
+    val series = (top as? Screen.SeriesInfo)?.let { s -> state.library.series.firstOrNull { it.id == s.id } }
+    // Une correction peut faire disparaître la fiche ouverte.
+    LaunchedEffect(top, movie, series) { if ((top is Screen.MovieInfo && movie == null) || (top is Screen.SeriesInfo && series == null)) back() }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snack) },
+        topBar = {
+            TopAppBar(
+                title = { Text(when (top) { null -> "CinéCloud"; Screen.Search -> "Recherche"; Screen.Settings -> "Réglages"; else -> "" }) },
+                navigationIcon = { if (top != null) IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
+                actions = {
+                    if (top == null) {
+                        IconButton({ open(Screen.Search) }) { Icon(Icons.Default.Search, "Rechercher") }
+                        IconButton({ open(Screen.Settings) }) { Icon(Icons.Default.Settings, "Réglages") }
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            if (top == null) NavigationBar {
+                listOf("Accueil" to Icons.Default.Home, "Films" to Icons.Default.Movie, "Séries" to Icons.Default.Tv, "À classer" to Icons.Default.Inbox)
+                    .forEachIndexed { i, (label, icon) ->
+                        val count = state.library.unsorted.size
+                        NavigationBarItem(tab == i, { tab = i }, label = { Text(label) }, icon = {
+                            BadgedBox({ if (i == 3 && count > 0) Badge { Text("$count") } }) { Icon(icon, null) }
+                        })
+                    }
+            }
+        },
+    ) { pad ->
+        val body = Modifier.fillMaxSize().padding(pad)
+        when {
+            movie != null -> MovieScreen(state, movie, body, onPlay) { fix = Fix(movie.files.map { it.handle }, movie.files[0].name, Override(movie.title, movie.year)) }
+            series != null -> SeriesScreen(state, series, repo, body, onPlay) { e ->
+                fix = Fix(e.files.map { it.handle }, e.files[0].name, Override(series.title, season = e.season, episode = e.number))
+            }
+            top == Screen.Search -> SearchScreen(state, body, open, onPlay)
+            top == Screen.Settings -> SettingsScreen(state, body, repo::setTmdbKey) { repo.logout() }
+            else -> PullToRefreshBox(state.refreshing, { repo.refresh() }, body) {
+                val lib = state.library
+                val empty = lib.movies.isEmpty() && lib.series.isEmpty() && lib.unsorted.isEmpty()
+                when {
+                    empty -> Message(if (state.refreshing) "Lecture de ton cloud MEGA…" else "Aucune vidéo trouvée. Tire vers le bas pour actualiser.")
+                    tab == 0 -> HomeTab(state, open, onPlay)
+                    tab == 1 -> if (lib.movies.isEmpty()) Message("Aucun film reconnu.") else PosterGrid {
+                        items(lib.movies, key = { it.id }) { MovieCard(state, it, open) }
+                    }
+                    tab == 2 -> if (lib.series.isEmpty()) Message("Aucune série reconnue.") else PosterGrid {
+                        items(lib.series, key = { it.id }) { SeriesCard(state, it, open) }
+                    }
+                    else -> if (lib.unsorted.isEmpty()) Message("Tout est classé.") else LazyColumn(Modifier.fillMaxSize()) {
+                        items(lib.unsorted, key = { it.handle }) { f ->
+                            FileRow(f, onPlay) {
+                                val p = NameParser.parse(f.path) as? Parsed.Movie
+                                fix = Fix(listOf(f.handle), f.name, Override(p?.title ?: f.name, p?.year))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    fix?.let { f ->
+        FixDialog(f, corrected = f.handles.any { it in state.data.overrides }, close = { fix = null }) { repo.setOverride(f.handles, it); fix = null }
+    }
+}
+
+@Composable
+private fun Message(text: String) = Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp), Alignment.Center) {
+    Text(text, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun PosterGrid(content: LazyGridScope.() -> Unit) = LazyVerticalGrid(
+    GridCells.Adaptive(110.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp), content = content,
+)
+
+@Composable
+fun HomeTab(state: State, open: (Screen) -> Unit, onPlay: (MegaFile) -> Unit) {
+    val lib = state.library
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        if (state.resume.isNotEmpty()) item {
+            Shelf("Reprendre la lecture") {
+                items(state.resume, key = { it.id }) { r ->
+                    Poster(state.data.metas[r.id]?.poster, r.title, r.subtitle, Modifier.width(120.dp), r.fraction) { onPlay(r.file) }
+                }
+            }
+        }
+        if (lib.movies.isNotEmpty()) item {
+            Shelf("Films ajoutés récemment") {
+                items(lib.movies.sortedByDescending { m -> m.files.maxOf { it.added } }.take(20), key = { it.id }) { MovieCard(state, it, open, Modifier.width(120.dp)) }
+            }
+        }
+        if (lib.series.isNotEmpty()) item {
+            Shelf("Séries ajoutées récemment") {
+                items(lib.series.sortedByDescending { s -> s.episodes.maxOf { e -> e.files.maxOf { it.added } } }.take(20), key = { it.id }) {
+                    SeriesCard(state, it, open, Modifier.width(120.dp))
+                }
+            }
+        }
+        if (state.data.tmdbKey.isBlank()) item {
+            Card({ open(Screen.Settings) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                Text("Ajoute une clé TMDB gratuite dans les réglages pour voir les affiches et les résumés.", Modifier.padding(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Shelf(title: String, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) = Column {
+    Text(title, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), content = content)
+}
+
+@Composable
+private fun MovieCard(state: State, m: Movie, open: (Screen) -> Unit, modifier: Modifier = Modifier) {
+    val meta = state.data.metas[m.id]
+    Poster(meta?.poster, state.title(m), (m.year ?: meta?.year)?.toString().orEmpty(), modifier) { open(Screen.MovieInfo(m.id)) }
+}
+
+@Composable
+private fun SeriesCard(state: State, s: Series, open: (Screen) -> Unit, modifier: Modifier = Modifier) {
+    val n = s.seasons.size
+    Poster(state.data.metas[s.id]?.poster, state.title(s), if (n > 1) "$n saisons" else "$n saison", modifier) { open(Screen.SeriesInfo(s.id)) }
+}
+
+@Composable
+private fun Poster(path: String?, title: String, subtitle: String, modifier: Modifier, progress: Float = 0f, onClick: () -> Unit) {
+    Column(modifier.clickable(onClickLabel = title, onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceVariant)) {
+            if (path == null) Text(title, Modifier.align(Alignment.Center).padding(8.dp), textAlign = TextAlign.Center, maxLines = 5, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            else AsyncImage(Tmdb.image(path, 342), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (progress > 0f) LinearProgressIndicator({ progress }, Modifier.align(Alignment.BottomCenter).fillMaxWidth())
+        }
+        Text(title, Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+        Text(subtitle, maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun Header(meta: Meta?, title: String, year: Int?) {
+    (meta?.backdrop ?: meta?.poster)?.let {
+        AsyncImage(Tmdb.image(it, 780), null, Modifier.fillMaxWidth().heightIn(max = 320.dp).aspectRatio(16f / 9), contentScale = ContentScale.Crop)
+    }
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.headlineMedium)
+        val facts = listOfNotNull((year ?: meta?.year)?.toString(), meta?.rating?.takeIf { it > 0 }?.let { "★ %.1f".format(it) })
+        if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        meta?.overview?.takeIf { it.isNotBlank() }?.let { Text(it) }
+    }
+}
+
+private fun gb(size: Long) = if (size >= 1_000_000_000) "%.1f Go".format(size / 1e9) else "${size / 1_000_000} Mo"
+
+@Composable
+private fun MovieScreen(state: State, m: Movie, modifier: Modifier, onPlay: (MegaFile) -> Unit, onFix: () -> Unit) {
+    Column(modifier.verticalScroll(rememberScrollState())) {
+        Header(state.data.metas[m.id], state.title(m), m.year)
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            m.files.forEach { f ->
+                val p = state.data.progress[f.handle]
+                Button({ onPlay(f) }, Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.PlayArrow, null)
+                    Text(if (p?.started == true) "Reprendre à ${clock(p.position)}" else "Lire", Modifier.padding(start = 8.dp))
+                }
+                Text("${f.name} · ${gb(f.size)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onFix) { Icon(Icons.Default.Edit, null); Text("Corriger le classement", Modifier.padding(start = 8.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun SeriesScreen(state: State, s: Series, repo: Repo, modifier: Modifier, onPlay: (MegaFile) -> Unit, onFix: (Episode) -> Unit) {
+    val current = state.resume.firstOrNull { it.id == s.id }
+    val start = current?.let { state.library.episodeOf(it.file.handle)?.second } ?: s.episodes.first()
+    var chosen by remember(s.id) { mutableIntStateOf(start.season) }
+    val season = if (chosen in s.seasons) chosen else s.seasons.first()
+    val meta = state.data.metas[s.id]
+    LaunchedEffect(season, meta?.tmdbId) { repo.loadSeason(s, season) }
+    val infos = state.data.seasons["${meta?.tmdbId}/$season"].orEmpty().associateBy { it.number }
+    LazyColumn(modifier) {
+        item {
+            Header(meta, state.title(s), null)
+            Button({ onPlay(current?.file ?: start.files[0]) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                Icon(Icons.Default.PlayArrow, null)
+                Text((if (current != null) "Continuer" else "Commencer") + " · S${start.season} É${start.number}", Modifier.padding(start = 8.dp))
+            }
+            LazyRow(contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(s.seasons) { n -> FilterChip(n == season, { chosen = n }, { Text(if (n == 0) "Bonus" else "Saison $n") }) }
+            }
+        }
+        items(s.episodes.filter { it.season == season }, key = { it.files[0].handle }) { e ->
+            val info = infos[e.number]
+            val p = state.data.progress[e.files[0].handle]
+            Column(Modifier.clickable { onPlay(e.files[0]) }) {
+                ListItem(
+                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
+                    leadingContent = { if (p?.finished == true) Icon(Icons.Default.CheckCircle, "Vu", tint = MaterialTheme.colorScheme.primary) else Text("${e.number}", style = MaterialTheme.typography.titleMedium) },
+                    headlineContent = { Text(info?.title?.takeIf { it.isNotBlank() } ?: "Épisode ${e.number}") },
+                    supportingContent = { Text(info?.overview?.takeIf { it.isNotBlank() } ?: e.files[0].name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    trailingContent = { IconButton({ onFix(e) }) { Icon(Icons.Default.Edit, "Corriger le classement") } },
+                )
+                if (p?.started == true) LinearProgressIndicator({ p.fraction }, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileRow(f: MegaFile, onPlay: (MegaFile) -> Unit, onFix: () -> Unit) = ListItem(
+    modifier = Modifier.clickable { onPlay(f) },
+    headlineContent = { Text(f.name) },
+    supportingContent = { Text(listOf(f.folder, gb(f.size)).filter { it.isNotEmpty() }.joinToString(" · ")) },
+    trailingContent = { TextButton(onFix) { Text("Classer") } },
+)
+
+@Composable
+private fun SearchScreen(state: State, modifier: Modifier, open: (Screen) -> Unit, onPlay: (MegaFile) -> Unit) {
+    var q by remember { mutableStateOf("") }
+    val n = NameParser.normalize(q)
+    fun hit(vararg t: String) = n.isNotEmpty() && t.any { n in NameParser.normalize(it) }
+    val movies = state.library.movies.filter { hit(it.title, state.title(it)) }
+    val series = state.library.series.filter { hit(it.title, state.title(it)) }
+    val files = state.library.unsorted.filter { hit(it.name) }
+    Column(modifier) {
+        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), placeholder = { Text("Titre d'un film ou d'une série") }, singleLine = true,
+            leadingIcon = { Icon(Icons.Default.Search, null) })
+        if (n.isNotEmpty() && movies.isEmpty() && series.isEmpty() && files.isEmpty()) Message("Aucun résultat pour « $q ».")
+        else PosterGrid {
+            items(series, key = { it.id }) { SeriesCard(state, it, open) }
+            items(movies, key = { it.id }) { MovieCard(state, it, open) }
+            items(files, key = { it.handle }) { f -> Poster(null, f.name, "À classer", Modifier) { onPlay(f) } }
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(state: State, modifier: Modifier, saveKey: (String) -> Unit, logout: () -> Unit) {
+    var key by remember { mutableStateOf(state.data.tmdbKey) }
+    var confirm by remember { mutableStateOf(false) }
+    Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Affiches et résumés", style = MaterialTheme.typography.titleLarge)
+        Text("Crée un compte gratuit sur themoviedb.org, puis copie ta clé depuis Paramètres > API.")
+        OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("Clé TMDB") }, singleLine = true)
+        Button({ saveKey(key) }, enabled = key.trim() != state.data.tmdbKey) { Text("Enregistrer la clé") }
+        Text("This product uses the TMDB API but is not endorsed or certified by TMDB.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        HorizontalDivider(Modifier.padding(vertical = 12.dp))
+        Text("Compte MEGA", style = MaterialTheme.typography.titleLarge)
+        OutlinedButton({ confirm = true }) { Text("Se déconnecter") }
+    }
+    if (confirm) AlertDialog({ confirm = false }, title = { Text("Se déconnecter ?") },
+        text = { Text("Ta progression et tes corrections seront effacées de ce téléphone. Tes fichiers MEGA ne changent pas.") },
+        confirmButton = { TextButton(logout) { Text("Se déconnecter") } }, dismissButton = { TextButton({ confirm = false }) { Text("Annuler") } })
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FixDialog(fix: Fix, corrected: Boolean, close: () -> Unit, save: (Override?) -> Unit) {
+    var isSeries by remember { mutableStateOf(fix.start.episode != null) }
+    var title by remember { mutableStateOf(fix.start.title) }
+    var year by remember { mutableStateOf(fix.start.year?.toString().orEmpty()) }
+    var season by remember { mutableStateOf((fix.start.season ?: 1).toString()) }
+    var episode by remember { mutableStateOf(fix.start.episode?.toString().orEmpty()) }
+    val result = when {
+        title.isBlank() -> null
+        !isSeries -> Override(title.trim(), year.toIntOrNull())
+        else -> season.toIntOrNull()?.let { s -> episode.toIntOrNull()?.let { Override(title.trim(), season = s, episode = it) } }
+    }
+    @Composable fun number(value: String, label: String, modifier: Modifier, set: (String) -> Unit) = OutlinedTextField(
+        value, { v -> set(v.filter(Char::isDigit).take(4)) }, modifier, label = { Text(label) }, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+    )
+    AlertDialog(
+        close, title = { Text("Classer ce fichier") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(fix.name, style = MaterialTheme.typography.bodySmall)
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    SegmentedButton(!isSeries, { isSeries = false }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Film") }
+                    SegmentedButton(isSeries, { isSeries = true }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Série") }
+                }
+                OutlinedTextField(title, { title = it }, label = { Text(if (isSeries) "Titre de la série" else "Titre du film") }, singleLine = true)
+                if (isSeries) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    number(season, "Saison", Modifier.weight(1f)) { season = it }
+                    number(episode, "Épisode", Modifier.weight(1f)) { episode = it }
+                } else number(year, "Année (facultatif)", Modifier.fillMaxWidth()) { year = it }
+                if (corrected) TextButton({ save(null) }) { Text("Revenir au classement automatique") }
+            }
+        },
+        confirmButton = { TextButton({ save(result) }, enabled = result != null) { Text("Enregistrer") } },
+        dismissButton = { TextButton(close) { Text("Annuler") } },
+    )
+}
