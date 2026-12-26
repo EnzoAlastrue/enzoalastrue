@@ -15,20 +15,26 @@ class Vault(private val dir: File, private val key: () -> SecretKey = ::keystore
     private fun file(name: String) = AtomicFile(File(dir, "$name.bin"))
 
     /** Null si absent ou illisible (clé perdue) : l'appli redemande alors la connexion. */
-    @Synchronized fun read(name: String): String? = runCatching {
+    fun read(name: String): String? = readBytes(name)?.decodeToString()
+
+    @Synchronized fun readBytes(name: String): ByteArray? = runCatching {
         val raw = file(name).readFully()
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw, 0, 12))
-        c.doFinal(raw, 12, raw.size - 12).decodeToString()
+        c.doFinal(raw, 12, raw.size - 12)
     }.getOrNull()
 
-    @Synchronized fun write(name: String, text: String) {
+    fun write(name: String, text: String) = writeBytes(name, text.toByteArray())
+
+    @Synchronized fun writeBytes(name: String, bytes: ByteArray) {
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
-        val data = c.iv + c.doFinal(text.toByteArray())
+        val data = c.iv + c.doFinal(bytes)
         val f = file(name)
         val out = f.startWrite()
         try { out.write(data); f.finishWrite(out) } catch (e: Exception) { f.failWrite(out); throw e }
     }
+
+    @Synchronized fun clear() { dir.listFiles()?.forEach { it.delete() } }
 
     @Synchronized fun delete(name: String) = file(name).delete()
 

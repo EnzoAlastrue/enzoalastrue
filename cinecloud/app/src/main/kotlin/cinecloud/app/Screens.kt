@@ -96,6 +96,7 @@ private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
     var fix by remember { mutableStateOf<Fix?>(null) }
     val open: (Screen) -> Unit = { stack.add(it) }
     val back: () -> Unit = { stack.removeLastOrNull() }
+    val previews = LocalPreviews.current
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(state.message) { state.message?.let { snack.showSnackbar(it); repo.say(null) } }
     BackHandler(stack.isNotEmpty() || tab != 0) { if (stack.isNotEmpty()) back() else tab = 0 }
@@ -139,7 +140,7 @@ private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
                 fix = Fix(e.files.map { it.handle }, e.files[0].name, Override(series.title, season = e.season, episode = e.number))
             }
             top == Screen.Search -> SearchScreen(state, body, open, onPlay)
-            top == Screen.Settings -> SettingsScreen(state, body, repo::setTmdbKey) { repo.logout() }
+            top == Screen.Settings -> SettingsScreen(state, body, repo::setTmdbKey) { repo.logout(); previews?.clear() }
             else -> PullToRefreshBox(state.refreshing, { repo.refresh() }, body) {
                 val lib = state.library
                 val empty = lib.movies.isEmpty() && lib.series.isEmpty() && lib.unsorted.isEmpty()
@@ -152,9 +153,12 @@ private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
                     tab == 2 -> if (lib.series.isEmpty()) Message("Aucune série reconnue.") else PosterGrid {
                         items(lib.series, key = { it.id }) { SeriesCard(state, it, open) }
                     }
-                    else -> if (lib.unsorted.isEmpty()) Message("Tout est classé.") else LazyColumn(Modifier.fillMaxSize()) {
+                    else -> if (lib.unsorted.isEmpty()) Message("Tout est classé.") else LazyVerticalGrid(
+                        GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
                         items(lib.unsorted, key = { it.handle }) { f ->
-                            FileRow(f, onPlay) {
+                            FileCard(f, onPlay) {
                                 val p = NameParser.parse(f.path) as? Parsed.Movie
                                 fix = Fix(listOf(f.handle), f.name, Override(p?.title ?: f.name, p?.year))
                             }
@@ -220,7 +224,7 @@ private fun Shelf(title: String, content: androidx.compose.foundation.lazy.LazyL
 @Composable
 private fun MovieCard(state: State, m: Movie, open: (Screen) -> Unit, modifier: Modifier = Modifier) {
     val meta = state.data.metas[m.id]
-    Poster(meta?.poster, state.title(m), (m.year ?: meta?.year)?.toString().orEmpty(), modifier) { open(Screen.MovieInfo(m.id)) }
+    Poster(meta?.poster, state.title(m), (m.year ?: meta?.year)?.toString().orEmpty(), modifier, preview = m.files[0].takeIf { meta == null && m.id in state.data.metas }) { open(Screen.MovieInfo(m.id)) }
 }
 
 @Composable
@@ -230,10 +234,11 @@ private fun SeriesCard(state: State, s: Series, open: (Screen) -> Unit, modifier
 }
 
 @Composable
-private fun Poster(path: String?, title: String, subtitle: String, modifier: Modifier, progress: Float = 0f, onClick: () -> Unit) {
+private fun Poster(path: String?, title: String, subtitle: String, modifier: Modifier, progress: Float = 0f, preview: MegaFile? = null, onClick: () -> Unit) {
     Column(modifier.clickable(onClickLabel = title, onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceVariant)) {
-            if (path == null) Text(title, Modifier.align(Alignment.Center).padding(8.dp), textAlign = TextAlign.Center, maxLines = 5, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            if (preview != null) VideoPreview(preview, Modifier.fillMaxSize())
+            else if (path == null) Text(title, Modifier.align(Alignment.Center).padding(8.dp), textAlign = TextAlign.Center, maxLines = 5, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
             else AsyncImage(Tmdb.image(path, 342), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             if (progress > 0f) LinearProgressIndicator({ progress }, Modifier.align(Alignment.BottomCenter).fillMaxWidth())
         }
@@ -263,6 +268,8 @@ private fun MovieScreen(state: State, m: Movie, modifier: Modifier, onPlay: (Meg
         Header(state.data.metas[m.id], state.title(m), m.year)
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             m.files.forEach { f ->
+                // Fiche TMDB absente ou incertaine : les images de la vidéo disent mieux ce que c'est.
+                if (state.data.metas[m.id]?.exact != true) VideoPreview(f, Modifier.fillMaxWidth().aspectRatio(16f / 9).clip(MaterialTheme.shapes.medium))
                 val p = state.data.progress[f.handle]
                 Button({ onPlay(f) }, Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.PlayArrow, null)
@@ -313,12 +320,14 @@ private fun SeriesScreen(state: State, s: Series, repo: Repo, modifier: Modifier
 }
 
 @Composable
-private fun FileRow(f: MegaFile, onPlay: (MegaFile) -> Unit, onFix: () -> Unit) = ListItem(
-    modifier = Modifier.clickable { onPlay(f) },
-    headlineContent = { Text(f.name) },
-    supportingContent = { Text(listOf(f.folder, gb(f.size)).filter { it.isNotEmpty() }.joinToString(" · ")) },
-    trailingContent = { TextButton(onFix) { Text("Classer") } },
-)
+private fun FileCard(f: MegaFile, onPlay: (MegaFile) -> Unit, onFix: () -> Unit) = Column(Modifier.clickable { onPlay(f) }) {
+    VideoPreview(f, Modifier.fillMaxWidth().aspectRatio(16f / 9).clip(MaterialTheme.shapes.medium))
+    Text(f.name, Modifier.padding(top = 6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(gb(f.size), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onFix) { Text("Classer") }
+    }
+}
 
 @Composable
 private fun SearchScreen(state: State, modifier: Modifier, open: (Screen) -> Unit, onPlay: (MegaFile) -> Unit) {
@@ -335,7 +344,7 @@ private fun SearchScreen(state: State, modifier: Modifier, open: (Screen) -> Uni
         else PosterGrid {
             items(series, key = { it.id }) { SeriesCard(state, it, open) }
             items(movies, key = { it.id }) { MovieCard(state, it, open) }
-            items(files, key = { it.handle }) { f -> Poster(null, f.name, "À classer", Modifier) { onPlay(f) } }
+            items(files, key = { it.handle }) { f -> Poster(null, f.name, "À classer", Modifier, preview = f) { onPlay(f) } }
         }
     }
 }

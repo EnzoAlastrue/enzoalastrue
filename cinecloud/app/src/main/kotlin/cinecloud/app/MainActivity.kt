@@ -30,7 +30,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppTheme {
                 val state by repo.state.collectAsStateWithLifecycle()
-                Surface { Root(state, repo, onPlay = { PlayerActivity.start(this, it) }) }
+                CompositionLocalProvider(LocalPreviews provides (application as App).previews) {
+                    Surface { Root(state, repo, onPlay = { PlayerActivity.start(this, it) }) }
+                }
             }
         }
     }

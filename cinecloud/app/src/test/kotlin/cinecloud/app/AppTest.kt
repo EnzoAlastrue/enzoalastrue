@@ -46,6 +46,12 @@ class AppTest {
         assertNull(v.read("absent"))
     }
 
+    @Test fun `images d'apercu gardees telles quelles`() {
+        val items = listOf(byteArrayOf(1, 2, 3), ByteArray(0), ByteArray(70_000) { it.toByte() })
+        assertEquals(items.map { it.toList() }, Previews.unpack(Previews.pack(items)).map { it.toList() })
+        assertEquals(0, Previews.unpack(Previews.pack(emptyList())).size)
+    }
+
     @Test fun `navigation et correction`() {
         val repo = Repo(vault(), "http://127.0.0.1:1/")
         val played = mutableListOf<String>()

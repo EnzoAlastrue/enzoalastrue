@@ -111,6 +111,17 @@ class MegaTest {
         get(url, "bytes=${plain.size}-").use { assertEquals(416, it.code) }
     }
 
+    @Test fun `lecture d'un petit morceau sans charger le reste`() {
+        episodeUrl()
+        val file = client.listFiles().first { it.handle == "EPISODE1" }
+        val asked = mutableListOf<IntRange>()
+        onDownload = { x, a, b -> asked += a..b; x.reply(200, enc.copyOfRange(a, b + 1)) }
+        assertContentEquals(plain.copyOfRange(1000, 1500), server.read(file, 1000, 500))
+        assertContentEquals(plain.copyOfRange(300_000, plain.size), server.read(file, 300_000, 5000))
+        assertEquals(0, server.read(file, file.size, 10).size)
+        assertEquals(listOf(992..1499, 300_000..300_006), asked)
+    }
+
     @Test fun `coupure reseau reprise au bon octet`() {
         val url = episodeUrl()
         var n = 0

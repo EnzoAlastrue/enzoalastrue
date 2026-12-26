@@ -223,6 +223,8 @@ class Repo(
 
     fun url(file: MegaFile) = server.urlFor(file)
 
+    fun read(file: MegaFile, start: Long, length: Int) = server.read(file, start, length)
+
     fun say(text: String?) = _state.update { it.copy(message = text) }
 
     private fun explain(e: Throwable): String = when (e) {

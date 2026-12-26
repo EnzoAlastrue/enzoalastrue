@@ -3,6 +3,7 @@ package cinecloud.core
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.IOException
 import java.io.OutputStream
@@ -47,6 +48,15 @@ class StreamServer(
     }
 
     override fun close() = socket.close()
+
+    /** Lit et déchiffre juste [length] octets (moins en fin de fichier). */
+    fun read(file: MegaFile, start: Long, length: Int): ByteArray {
+        if (start >= file.size) return ByteArray(0)
+        val end = minOf(start + length, file.size) - 1
+        val out = ByteArrayOutputStream((end - start + 1).toInt())
+        copy(file, start, end, out::write)
+        return out.toByteArray()
+    }
 
     private fun handle(client: Socket) {
         client.soTimeout = 30_000
