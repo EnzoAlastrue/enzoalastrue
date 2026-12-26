@@ -1,6 +1,7 @@
 package cinecloud.app
 
 import androidx.compose.material3.Surface
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import cinecloud.core.*
@@ -46,6 +47,58 @@ class AppTest {
         assertNull(v.read("absent"))
     }
 
+    @Test fun `dossiers, retour et recherche`() {
+        val files = (1..40).flatMap { a -> (1..3).map { f("$a-$it", "Actrices/Nom %02d/video $it.mp4".format(a)) } } +
+            listOf(f("m1", "Films/Anna/Scene.2020.1080p.mp4"), f("m2", "Films/Anna/Autre.2021.1080p.mp4"), f("m3", "Films/Heat.1995.mkv"))
+        val s = State(loaded = true, loggedIn = true, library = Library.build(files))
+        val played = mutableListOf<String>()
+        rule.setContent { view = LocalView.current; AppTheme { Surface { Root(s, Repo(vault(), "http://127.0.0.1:1/")) { played += it.handle } } } }
+        rule.onNodeWithText("Vidéos").performClick()
+        shot("dossiers")
+        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(30)
+        rule.onNodeWithText("Nom 31").performClick()
+        rule.onNodeWithText("video 2.mp4").performClick()
+        assertEquals(listOf("31-2"), played)
+        rule.onNodeWithContentDescription("Retour").performClick()
+        rule.onNodeWithText("Nom 31").assertIsDisplayed() // la position est gardée
+        rule.onNodeWithText("Films").performClick()
+        rule.onNodeWithText("2 films").assertIsDisplayed()
+        shot("films")
+        rule.onNodeWithText("Anna").performClick()
+        rule.onAllNodesWithText("Scene")[0].assertIsDisplayed()
+        rule.onNodeWithContentDescription("Retour").performClick()
+        rule.onNodeWithContentDescription("Rechercher").performClick()
+        rule.onNode(hasSetTextAction()).performTextInput("nom 12")
+        rule.waitUntil(5000) { rule.onAllNodesWithText("Nom 12").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Nom 12").performClick()
+        rule.onNodeWithText("video 1.mp4").assertIsDisplayed()
+    }
+
+    private var view: android.view.View? = null
+
+    /** Image de l'écran dans build/captures, pour vérifier l'allure à l'œil. */
+    private fun shot(name: String) = rule.runOnIdle {
+        val v = view!!
+        val image = android.graphics.Bitmap.createBitmap(v.width, v.height, android.graphics.Bitmap.Config.ARGB_8888)
+        v.draw(android.graphics.Canvas(image))
+        val out = java.io.File("build/captures").apply { mkdirs() }.resolve("$name.png")
+        out.outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun `croix de reprendre`() {
+        val closed = mutableListOf<String>()
+        val s = state("b" to Progress(40_000, 100_000, 5), "c" to Progress(600_000, 6_000_000, 1))
+        rule.setContent { view = LocalView.current; AppTheme { Surface { HomeTab(s, {}, {}) { closed += it.id } } } }
+        shot("accueil")
+        rule.onNodeWithContentDescription("Retirer Heat").performClick()
+        rule.onNodeWithContentDescription("Retirer Dark").performClick()
+        assertEquals(listOf(lib.movies[0].id, lib.series[0].id), closed)
+        // Une série retirée revient quand on la relance.
+        val id = lib.series[0].id
+        assertEquals(1, s.copy(data = s.data.copy(dismissed = mapOf(id to 5L))).resume.size)
+        assertEquals(2, s.copy(data = s.data.copy(dismissed = mapOf(id to 4L))).resume.size)
+    }
+
     @Test fun `apercus seulement sans affiche sure`() {
         fun meta(exact: Boolean) = Meta(1, "Heat", 1995, "", "/p", null, 7.0, exact)
         val id = lib.movies.single().id
@@ -84,10 +137,10 @@ class AppTest {
         rule.onNodeWithText("Reprendre à 10:00").performClick()
         assertEquals(listOf("b", "c"), played)
         rule.onNodeWithContentDescription("Retour").performClick()
-        rule.onNodeWithText("À classer").performClick()
+        rule.onNodeWithText("Vidéos").performClick()
         rule.onNodeWithText("vacances.mp4").assertIsDisplayed()
         // La fenêtre « Classer » n'est pas ouverte ici : un champ de texte dans une fenêtre boucle sous Robolectric.
-        rule.onNodeWithText("Classer").assertHasClickAction()
+        rule.onNodeWithContentDescription("Classer en film ou série").assertHasClickAction()
         repo.setOverride(listOf("d"), Override("vacances"))
         assertEquals(Override("vacances"), repo.state.value.data.overrides["d"])
         repo.setOverride(listOf("d"), null)

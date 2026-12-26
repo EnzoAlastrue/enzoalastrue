@@ -42,7 +42,7 @@ val LocalPreviews = staticCompositionLocalOf<Previews?> { null }
 
 sealed interface Preview {
     data class Frames(val images: List<ImageBitmap>) : Preview
-    data class Missing(val reason: String, val retry: Boolean = false, val network: Boolean = false) : Preview
+    data class Missing(val reason: String, val retry: Boolean = false, val network: Boolean = false, val quota: Boolean = false) : Preview
 }
 
 data class Preparing(val done: Int, val total: Int, val firstTime: Boolean)
@@ -87,9 +87,14 @@ class Previews(
                     launch {
                         while (isActive && !stop.get() && !metered()) {
                             val file = todo.getOrNull(next.getAndIncrement()) ?: break
-                            val result = if (vault.has(file.handle)) null else extractOnce(file)
-                            // Quota ou réseau : inutile d'insister sur les suivantes.
-                            if ((result as? Preview.Missing)?.network == true) stop.set(true)
+                            // Petite coupure : on attend et on réessaie. Au-delà, ou si le quota est atteint, on s'arrête.
+                            for (wait in listOf(10_000L, 30_000L, 60_000L, 0L)) {
+                                val result = if (vault.has(file.handle)) null else extractOnce(file)
+                                if ((result as? Preview.Missing)?.network != true) break
+                                if (wait == 0L || result.quota) { stop.set(true); break }
+                                delay(wait)
+                            }
+                            if (stop.get()) break
                             _preparing.value = Preparing(done.incrementAndGet(), todo.size, first)
                         }
                     }
@@ -158,7 +163,7 @@ class Previews(
         // Panne de réseau ou quota : on ne retient pas l'échec, on réessaiera.
         val error = blocks.error
         if (error != null && jpegs.isEmpty())
-            return Preview.Missing(if (error is StreamServer.QuotaException) "Quota MEGA atteint" else "Aperçu indisponible", network = true)
+            return (error is StreamServer.QuotaException).let { Preview.Missing(if (it) "Quota MEGA atteint" else "Aperçu indisponible", network = true, quota = it) }
         if (owner == account) runCatching { vault.writeBytes(file.handle, pack(jpegs)) }
         return show(file, jpegs)
     }

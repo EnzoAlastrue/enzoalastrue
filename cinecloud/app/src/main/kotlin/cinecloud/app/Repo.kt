@@ -29,6 +29,8 @@ data class UserData(
     val seasons: Map<String, List<EpisodeMeta>> = emptyMap(),
     val audioTrack: String? = null,
     val subtitleTrack: String? = null,
+    /** Séries retirées de « Reprendre » (et quand) ; elles reviennent si on les relance. */
+    val dismissed: Map<String, Long> = emptyMap(),
 )
 
 data class Resume(val file: MegaFile, val id: String, val title: String, val subtitle: String, val fraction: Float)
@@ -53,7 +55,7 @@ data class State(
             }
             val (s, e) = library.episodeOf(handle)
                 ?: return@mapNotNull if (p.started) Resume(file, handle, file.name, "", p.fraction) else null
-            if (!seen.add(s.id)) return@mapNotNull null
+            if (!seen.add(s.id) || p.at <= (data.dismissed[s.id] ?: 0)) return@mapNotNull null
             if (p.finished) library.next(s, e)?.let { n ->
                 Resume(n.files[0], s.id, title(s), "S${n.season} É${n.number}", data.progress[n.files[0].handle]?.fraction ?: 0f)
             } else Resume(file, s.id, title(s), "S${e.season} É${e.number}", p.fraction)
@@ -178,6 +180,15 @@ class Repo(
     fun setProgress(handle: String, position: Long, duration: Long) {
         if (duration <= 0) return
         edit { it.copy(progress = it.progress + (handle to Progress(position, duration, System.currentTimeMillis()))) }
+    }
+
+    /** Croix de « Reprendre ». Une série garde ses épisodes marqués « vu ». */
+    fun dismiss(r: Resume) = edit { d ->
+        if (state.value.library.series.any { it.id == r.id }) d.copy(dismissed = d.dismissed + (r.id to System.currentTimeMillis()))
+        else {
+            val files = state.value.library.movieOf(r.file.handle)?.files.orEmpty() + r.file
+            d.copy(progress = d.progress - files.map { it.handle }.toSet())
+        }
     }
 
     fun setTracks(audio: String?, subtitle: String?) = edit { it.copy(audioTrack = audio, subtitleTrack = subtitle) }

@@ -16,6 +16,15 @@ data class Series(val id: String, val title: String, val episodes: List<Episode>
 class Library private constructor(
     val movies: List<Movie>, val series: List<Series>, val unsorted: List<MegaFile>, private val all: List<MegaFile>,
 ) {
+    /** Vidéos ni film ni série, par dossier. */
+    val videoFolders by lazy { Folder.tree(unsorted, { it.folder }) }
+    val movieFolders by lazy {
+        Folder.tree(movies, { it.files[0].folder }, flatten = { m, name ->
+            val p = NameParser.parse("$name.mkv")
+            p is Parsed.Movie && NameParser.normalize(p.title) == NameParser.normalize(m.title)
+        })
+    }
+
     fun next(series: Series, current: Episode): Episode? =
         series.episodes.getOrNull(series.episodes.indexOf(current) + 1)
 

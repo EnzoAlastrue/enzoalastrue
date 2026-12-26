@@ -61,6 +61,24 @@ class LibraryTest {
         assertEquals(1, Library.build(files, knownMovies = setOf("h")).movies.count { it.title == "vacances" })
     }
 
+    @Test fun `dossiers par actrice`() {
+        val lib = Library.build(listOf(
+            f("a", "Videos/Actrices/Zoé/un.mp4"), f("b", "Videos/Actrices/Zoé/HD/deux.mp4"), f("c", "Videos/Actrices/Anna/HD/trois.mp4"),
+            f("d", "Videos/Actrices/Anna/HD/quatre.mp4"), f("e", "Dark/Dark.S01E01.mkv"),
+            f("m1", "Films/Heat (1995)/Heat.1995.mkv"), f("m2", "Films/Anna/Scene.2020.1080p.mp4"), f("m3", "Films/Alien.1979.mkv"),
+        ))
+        val v = lib.videoFolders
+        assertEquals(listOf("Anna" to 2, "Zoé" to 2), v.folders.map { it.name to it.count })
+        assertEquals(listOf("d", "c"), v.folders[0].items.map { it.handle }) // « HD » seul est sauté
+        assertEquals(listOf("HD"), v.folders[1].folders.map { it.name })
+        assertEquals("b", v.find("Videos/Actrices/Zoé/HD")!!.first.handle)
+        assertEquals(3, v.all().count())
+        val m = lib.movieFolders
+        assertEquals(listOf("Anna"), m.folders.map { it.name })
+        assertEquals(setOf("Heat", "Alien"), m.items.map { it.title }.toSet())
+        assertEquals(0, Library.build(emptyList()).videoFolders.count)
+    }
+
     @Test fun tmdb() {
         val urls = mutableListOf<String>()
         val s = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {

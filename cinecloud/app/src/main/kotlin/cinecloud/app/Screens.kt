@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -17,14 +18,18 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -33,11 +38,16 @@ import androidx.lifecycle.repeatOnLifecycle
 import cinecloud.core.*
 import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface Screen {
     data class MovieInfo(val id: String) : Screen
     data class SeriesInfo(val id: String) : Screen
+    data class VideoFolder(val path: String) : Screen
+    data class MovieFolder(val path: String) : Screen
     data object Search : Screen
     data object Settings : Screen
 }
@@ -121,14 +131,30 @@ private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
     val top = stack.lastOrNull()
     val movie = (top as? Screen.MovieInfo)?.let { s -> state.library.movies.firstOrNull { it.id == s.id } }
     val series = (top as? Screen.SeriesInfo)?.let { s -> state.library.series.firstOrNull { it.id == s.id } }
-    // Une correction peut faire disparaître la fiche ouverte.
-    LaunchedEffect(top, movie, series) { if ((top is Screen.MovieInfo && movie == null) || (top is Screen.SeriesInfo && series == null)) back() }
+    val videos = (top as? Screen.VideoFolder)?.let { state.library.videoFolders.find(it.path) }
+    val films = (top as? Screen.MovieFolder)?.let { state.library.movieFolders.find(it.path) }
+    // Une correction peut faire disparaître la fiche ou le dossier ouvert.
+    val gone = when (top) {
+        is Screen.MovieInfo -> movie == null
+        is Screen.SeriesInfo -> series == null
+        is Screen.VideoFolder -> videos == null
+        is Screen.MovieFolder -> films == null
+        else -> false
+    }
+    LaunchedEffect(top, gone) { if (gone) back() }
+    // Garde la position dans les listes quand on ouvre un dossier puis qu'on revient.
+    val places = rememberSaveableStateHolder()
+    val fixFile: (MegaFile) -> Unit = { f ->
+        val p = NameParser.parse(f.path) as? Parsed.Movie
+        fix = Fix(listOf(f.handle), f.name, Override(p?.title ?: f.name, p?.year))
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
         topBar = {
             TopAppBar(
-                title = { Text(when (top) { null -> "CinéCloud"; Screen.Search -> "Recherche"; Screen.Settings -> "Réglages"; else -> "" }) },
+                title = { Text(when (top) { null -> "CinéCloud"; Screen.Search -> "Recherche"; Screen.Settings -> "Réglages"
+                    is Screen.VideoFolder -> videos?.name.orEmpty(); is Screen.MovieFolder -> films?.name.orEmpty(); else -> "" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { if (top != null) IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
                 actions = {
                     if (top == null) {
@@ -140,23 +166,22 @@ private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
         },
         bottomBar = {
             if (top == null) NavigationBar {
-                listOf("Accueil" to Icons.Default.Home, "Films" to Icons.Default.Movie, "Séries" to Icons.Default.Tv, "À classer" to Icons.Default.Inbox)
+                listOf("Accueil" to Icons.Default.Home, "Films" to Icons.Default.Movie, "Séries" to Icons.Default.Tv, "Vidéos" to Icons.Default.Folder)
                     .forEachIndexed { i, (label, icon) ->
-                        val count = state.library.unsorted.size
-                        NavigationBarItem(tab == i, { tab = i }, label = { Text(label) }, icon = {
-                            BadgedBox({ if (i == 3 && count > 0) Badge { Text("$count") } }) { Icon(icon, null) }
-                        })
+                        NavigationBarItem(tab == i, { tab = i }, label = { Text(label) }, icon = { Icon(icon, null) })
                     }
             }
         },
     ) { pad ->
         if (preparing != null) LinearProgressIndicator({ preparing.done.toFloat() / preparing.total }, Modifier.padding(top = pad.calculateTopPadding()).fillMaxWidth())
         val body = Modifier.fillMaxSize().padding(pad).padding(top = if (preparing != null) 4.dp else 0.dp)
-        when {
+        places.SaveableStateProvider(top?.toString() ?: "onglet $tab") { when {
             movie != null -> MovieScreen(state, movie, body, onPlay) { fix = Fix(movie.files.map { it.handle }, movie.files[0].name, Override(movie.title, movie.year)) }
             series != null -> SeriesScreen(state, series, repo, body, onPlay) { e ->
                 fix = Fix(e.files.map { it.handle }, e.files[0].name, Override(series.title, season = e.season, episode = e.number))
             }
+            videos != null -> VideoFolderGrid(videos, body, open, onPlay, fixFile)
+            films != null -> MovieFolderGrid(state, films, body, open)
             top == Screen.Search -> SearchScreen(state, body, open, onPlay)
             top == Screen.Settings -> SettingsScreen(state, body, repo::setTmdbKey) { repo.logout(); previews?.clear() }
             else -> PullToRefreshBox(state.refreshing, { repo.refresh() }, body) {
@@ -164,27 +189,16 @@ private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
                 val empty = lib.movies.isEmpty() && lib.series.isEmpty() && lib.unsorted.isEmpty()
                 when {
                     empty -> Message(if (state.refreshing) "Lecture de ton cloud MEGA…" else "Aucune vidéo trouvée. Tire vers le bas pour actualiser.")
-                    tab == 0 -> HomeTab(state, open, onPlay)
-                    tab == 1 -> if (lib.movies.isEmpty()) Message("Aucun film reconnu.") else PosterGrid {
-                        items(lib.movies, key = { it.id }) { MovieCard(state, it, open) }
-                    }
+                    tab == 0 -> HomeTab(state, open, onPlay, repo::dismiss)
+                    tab == 1 -> if (lib.movies.isEmpty()) Message("Aucun film reconnu.") else MovieFolderGrid(state, lib.movieFolders, Modifier.fillMaxSize(), open)
                     tab == 2 -> if (lib.series.isEmpty()) Message("Aucune série reconnue.") else PosterGrid {
                         items(lib.series, key = { it.id }) { SeriesCard(state, it, open) }
                     }
-                    else -> if (lib.unsorted.isEmpty()) Message("Tout est classé.") else LazyVerticalGrid(
-                        GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        items(lib.unsorted, key = { it.handle }) { f ->
-                            FileCard(f, onPlay) {
-                                val p = NameParser.parse(f.path) as? Parsed.Movie
-                                fix = Fix(listOf(f.handle), f.name, Override(p?.title ?: f.name, p?.year))
-                            }
-                        }
-                    }
+                    else -> if (lib.unsorted.isEmpty()) Message("Aucune autre vidéo.")
+                        else VideoFolderGrid(lib.videoFolders, Modifier.fillMaxSize(), open, onPlay, fixFile)
                 }
             }
-        }
+        } }
     }
     fix?.let { f ->
         FixDialog(f, corrected = f.handles.any { it in state.data.overrides }, close = { fix = null }) { repo.setOverride(f.handles, it); fix = null }
@@ -197,19 +211,25 @@ private fun Message(text: String) = Box(Modifier.fillMaxSize().verticalScroll(re
 }
 
 @Composable
-private fun PosterGrid(content: LazyGridScope.() -> Unit) = LazyVerticalGrid(
-    GridCells.Adaptive(110.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
+private fun PosterGrid(modifier: Modifier = Modifier.fillMaxSize(), width: Dp = 110.dp, content: LazyGridScope.() -> Unit) = LazyVerticalGrid(
+    GridCells.Adaptive(width), modifier, contentPadding = PaddingValues(16.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp), content = content,
 )
 
 @Composable
-fun HomeTab(state: State, open: (Screen) -> Unit, onPlay: (MegaFile) -> Unit) {
+fun HomeTab(state: State, open: (Screen) -> Unit, onPlay: (MegaFile) -> Unit, onClose: (Resume) -> Unit) {
     val lib = state.library
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
         if (state.resume.isNotEmpty()) item {
             Shelf("Reprendre la lecture") {
                 items(state.resume, key = { it.id }) { r ->
-                    Poster(state.data.metas[r.id]?.poster, r.title, r.subtitle, Modifier.width(120.dp), r.fraction) { onPlay(r.file) }
+                    val poster = state.data.metas[r.id]?.poster
+                    Box(Modifier.animateItem()) {
+                        Poster(poster, r.title, r.subtitle, Modifier.width(120.dp), r.fraction, preview = r.file.takeIf { poster == null }) { onPlay(r.file) }
+                        IconButton({ onClose(r) }, Modifier.align(Alignment.TopEnd)) {
+                            Icon(Icons.Default.Close, "Retirer ${r.title}", Modifier.background(Color.Black.copy(alpha = 0.7f), CircleShape).padding(4.dp), tint = Color.White)
+                        }
+                    }
                 }
             }
         }
@@ -343,26 +363,82 @@ private fun FileCard(f: MegaFile, onPlay: (MegaFile) -> Unit, onFix: () -> Unit)
     Text(f.name, Modifier.padding(top = 6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(gb(f.size), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onFix) { Text("Classer") }
+        IconButton(onFix) { Icon(Icons.Default.Edit, "Classer en film ou série", Modifier.size(20.dp)) }
     }
 }
 
 @Composable
+private fun VideoFolderGrid(folder: Folder<MegaFile>, modifier: Modifier, open: (Screen) -> Unit, onPlay: (MegaFile) -> Unit, onFix: (MegaFile) -> Unit) =
+    PosterGrid(modifier, 160.dp) {
+        items(folder.folders, key = { "d:" + it.path }) { VideoFolderCard(it, open) }
+        items(folder.items, key = { it.handle }) { f -> FileCard(f, onPlay) { onFix(f) } }
+    }
+
+@Composable
+private fun MovieFolderGrid(state: State, folder: Folder<Movie>, modifier: Modifier, open: (Screen) -> Unit) = PosterGrid(modifier) {
+    items(folder.folders, key = { "d:" + it.path }) { MovieFolderCard(state, it, open) }
+    items(folder.items, key = { it.id }) { MovieCard(state, it, open) }
+}
+
+@Composable
+private fun VideoFolderCard(f: Folder<MegaFile>, open: (Screen) -> Unit) =
+    FolderCard(f.name, if (f.count > 1) "${f.count} vidéos" else "1 vidéo", 16f / 9, { open(Screen.VideoFolder(f.path)) }) {
+        VideoPreview(f.first, Modifier.fillMaxSize())
+    }
+
+@Composable
+private fun MovieFolderCard(state: State, f: Folder<Movie>, open: (Screen) -> Unit) =
+    FolderCard(f.name, if (f.count > 1) "${f.count} films" else "1 film", 2f / 3, { open(Screen.MovieFolder(f.path)) }) {
+        val poster = state.data.metas[f.first.id]?.poster
+        if (poster != null) AsyncImage(Tmdb.image(poster, 342), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else VideoPreview(f.first.files[0], Modifier.fillMaxSize())
+    }
+
+@Composable
+private fun FolderCard(name: String, count: String, ratio: Float, onClick: () -> Unit, cover: @Composable () -> Unit) = Column(Modifier.clickable(onClick = onClick)) {
+    Box(Modifier.fillMaxWidth().aspectRatio(ratio).clip(MaterialTheme.shapes.medium)) {
+        cover()
+        Icon(Icons.Default.Folder, null, Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color.Black.copy(alpha = 0.7f), CircleShape).padding(6.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
+    }
+    Text(name, Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+    Text(count, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+private class Hits(
+    val videoFolders: List<Folder<MegaFile>>, val movieFolders: List<Folder<Movie>>,
+    val series: List<Series>, val movies: List<Movie>, val files: List<MegaFile>,
+) {
+    val empty get() = videoFolders.isEmpty() && movieFolders.isEmpty() && series.isEmpty() && movies.isEmpty() && files.isEmpty()
+}
+
+@Composable
 private fun SearchScreen(state: State, modifier: Modifier, open: (Screen) -> Unit, onPlay: (MegaFile) -> Unit) {
-    var q by remember { mutableStateOf("") }
-    val n = NameParser.normalize(q)
-    fun hit(vararg t: String) = n.isNotEmpty() && t.any { n in NameParser.normalize(it) }
-    val movies = state.library.movies.filter { hit(it.title, state.title(it)) }
-    val series = state.library.series.filter { hit(it.title, state.title(it)) }
-    val files = state.library.unsorted.filter { hit(it.name) }
+    var q by rememberSaveable { mutableStateOf("") }
+    var hits by remember { mutableStateOf<Hits?>(null) }
+    LaunchedEffect(q, state.library) {
+        val n = NameParser.normalize(q)
+        if (n.isEmpty()) { hits = null; return@LaunchedEffect }
+        delay(200) // attend la fin de la frappe : il peut y avoir des milliers de vidéos
+        hits = withContext(Dispatchers.Default) {
+            fun hit(vararg t: String) = t.any { n in NameParser.normalize(it) }
+            val lib = state.library
+            Hits(
+                lib.videoFolders.all().filter { hit(it.name) }.toList(), lib.movieFolders.all().filter { hit(it.name) }.toList(),
+                lib.series.filter { hit(it.title, state.title(it)) }, lib.movies.filter { hit(it.title, state.title(it)) }, lib.unsorted.filter { hit(it.name) },
+            )
+        }
+    }
     Column(modifier) {
-        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), placeholder = { Text("Titre d'un film ou d'une série") }, singleLine = true,
+        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), placeholder = { Text("Titre ou nom de dossier") }, singleLine = true,
             leadingIcon = { Icon(Icons.Default.Search, null) })
-        if (n.isNotEmpty() && movies.isEmpty() && series.isEmpty() && files.isEmpty()) Message("Aucun résultat pour « $q ».")
+        val h = hits ?: return@Column
+        if (h.empty) Message("Aucun résultat pour « $q ».")
         else PosterGrid {
-            items(series, key = { it.id }) { SeriesCard(state, it, open) }
-            items(movies, key = { it.id }) { MovieCard(state, it, open) }
-            items(files, key = { it.handle }) { f -> Poster(null, f.name, "À classer", Modifier, preview = f) { onPlay(f) } }
+            items(h.videoFolders, key = { "v:" + it.path }) { VideoFolderCard(it, open) }
+            items(h.movieFolders, key = { "f:" + it.path }) { MovieFolderCard(state, it, open) }
+            items(h.series, key = { it.id }) { SeriesCard(state, it, open) }
+            items(h.movies, key = { it.id }) { MovieCard(state, it, open) }
+            items(h.files, key = { it.handle }) { f -> Poster(null, f.name, f.folder.substringAfterLast('/'), Modifier, preview = f) { onPlay(f) } }
         }
     }
 }
