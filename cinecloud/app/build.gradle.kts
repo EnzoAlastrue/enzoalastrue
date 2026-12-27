@@ -14,8 +14,8 @@ android {
         applicationId = "fr.cinecloud"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
         buildConfigField("String", "MEGA_GATEWAY", "\"https://g.api.mega.co.nz/\"")
     }
     buildTypes {
@@ -41,6 +41,8 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    // Reels : enchaînement rapide de vidéos courtes. VLC reste le lecteur principal, il lit plus de formats.
+    implementation("androidx.media3:media3-exoplayer:1.10.2")
     implementation("org.videolan.android:libvlc-all:3.7.8")
     testImplementation(kotlin("test-junit"))
     testImplementation("org.robolectric:robolectric:4.16")

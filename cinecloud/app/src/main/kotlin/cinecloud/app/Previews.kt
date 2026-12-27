@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -215,7 +216,10 @@ class Previews(
 }
 
 @Composable
-fun VideoPreview(file: MegaFile, modifier: Modifier) {
+fun VideoPreview(
+    file: MegaFile, modifier: Modifier, scale: ContentScale = ContentScale.Crop,
+    background: Color = MaterialTheme.colorScheme.surfaceVariant, moving: Boolean = true,
+) {
     val previews = LocalPreviews.current
     val owner = LocalLifecycleOwner.current
     var preview by remember(file.handle) { mutableStateOf<Preview?>(null) }
@@ -226,13 +230,13 @@ fun VideoPreview(file: MegaFile, modifier: Modifier) {
             if (preview !is Preview.Frames) preview = previews?.load(file)
             while ((preview as? Preview.Missing)?.retry == true) { delay(10_000); preview = previews?.load(file) }
             val n = (preview as? Preview.Frames)?.images?.size ?: 0
-            while (n > 1) { delay(900); index = (index + 1) % n }
+            while (moving && n > 1) { delay(900); index = (index + 1) % n }
         }
     }
-    Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), Alignment.Center) {
+    Box(modifier.background(background), Alignment.Center) {
         when (val p = preview) {
-            is Preview.Frames -> Image(p.images[index % p.images.size], null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            else -> Text(if (p is Preview.Missing) p.reason else "Aperçu…", Modifier.padding(8.dp), textAlign = TextAlign.Center,
+            is Preview.Frames -> Image(p.images[index % p.images.size], null, Modifier.fillMaxSize(), contentScale = scale)
+            else -> if (moving) Text(if (p is Preview.Missing) p.reason else "Aperçu…", Modifier.padding(8.dp), textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

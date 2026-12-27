@@ -30,7 +30,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppTheme {
                 val state by repo.state.collectAsStateWithLifecycle()
-                CompositionLocalProvider(LocalPreviews provides (application as App).previews) {
+                val app = application as App
+                CompositionLocalProvider(
+                    LocalPreviews provides app.previews,
+                    LocalReelPlayers provides { ExoReelPlayer(this, repo.url(it), it.size) },
+                ) {
                     Surface { Root(state, repo, onPlay = { PlayerActivity.start(this, it) }) }
                 }
             }

@@ -1,6 +1,7 @@
 package cinecloud.app
 
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalView
@@ -113,6 +114,7 @@ class AppTest {
             AppTheme { Surface { Root(real.copy(loaded = true, loggedIn = true, library = library, durations = mapOf("p" to 59, "x" to 0)), repo) {} } }
         }
         rule.onNodeWithText("Reels").performClick()
+        rule.onNodeWithContentDescription("Voir tous les reels").performClick()
         rule.onNodeWithText("0:50").assertIsDisplayed()
         rule.onNodeWithText("sonde.mp4").assertExists()
         listOf("long.mp4", "inconnue.mp4").forEach { rule.onNodeWithText(it).assertDoesNotExist() }
@@ -122,6 +124,8 @@ class AppTest {
         val heat = State(library = library).mark(library.movies.single())
         rule.runOnIdle { repo.toggleInList(Mark("", listOf("r1")), "Été"); repo.toggleInList(heat, "Été") }
         shot("reels")
+        rule.onNodeWithContentDescription("Retour").performClick()
+        rule.onNodeWithText("Accueil").performClick()
         rule.onNodeWithContentDescription("Mes listes").performClick()
         shot("listes")
         rule.onNodeWithText("2 éléments").assertIsDisplayed()
@@ -137,6 +141,71 @@ class AppTest {
         rule.onNodeWithContentDescription("Retour").performClick()
         shot("accueil-listes")
         assertEquals(emptyMap(), repo.state.value.data.lists)
+    }
+
+    private class FakeReel(val file: MegaFile, override val view: android.view.View) : ReelPlayer {
+        override val ui = ReelUi()
+        override val fraction = 0f
+        var playing = false
+        var released = false
+        override fun play() { playing = true }
+        override fun pause() { playing = false }
+        override fun release() { released = true; playing = false }
+    }
+
+    @Test fun `reels defilent comme sur TikTok`() {
+        val files = (1..6).map { MegaFile("r$it", "Actrices/Anna/court $it.mp4", 9_000_000, "", seconds = 9 * it) }
+        val repo = Repo(vault(), "http://127.0.0.1:1/")
+        rule.waitUntil(5000) { repo.state.value.loaded }
+        val made = mutableListOf<FakeReel>()
+        rule.setContent {
+            view = LocalView.current
+            val context = view!!.context
+            val real by repo.state.collectAsState()
+            CompositionLocalProvider(LocalReelPlayers provides { f -> FakeReel(f, android.view.View(context)).also { made += it } }) {
+                AppTheme { Surface { Root(real.copy(loaded = true, loggedIn = true, library = Library.build(files)), repo) {} } }
+            }
+        }
+        fun playing() = made.filter { it.playing }.map { it.file.handle }
+        rule.onNodeWithText("Reels").performClick()
+        rule.waitForIdle()
+        val first = playing().single()
+        shot("defilement")
+        rule.onNode(hasScrollToIndexAction()).performTouchInput { swipeUp() }
+        rule.waitForIdle()
+        val second = playing().single()
+        assertEquals(false, first == second)
+        assertEquals(true, made.first { it.file.handle == first }.released)
+        // Une touche met en pause, une autre relance ; deux touches rapides aiment sans jamais retirer.
+        val pager = rule.onNode(hasScrollToIndexAction())
+        pager.performTouchInput { click(center) }
+        rule.mainClock.advanceTimeBy(1000)
+        assertEquals(emptyList(), playing())
+        pager.performTouchInput { click(center) }
+        rule.mainClock.advanceTimeBy(1000)
+        assertEquals(listOf(second), playing())
+        repeat(2) { pager.performTouchInput { doubleClick(center) }; rule.mainClock.advanceTimeBy(1000) }
+        assertEquals(setOf(second), repo.state.value.data.likes)
+        // Choisir dans la grille lance cette vidéo-là, et changer d'onglet arrête tout.
+        rule.onNodeWithContentDescription("Voir tous les reels").performClick()
+        rule.waitForIdle()
+        assertEquals(emptyList(), playing())
+        rule.onNodeWithText("court 6.mp4").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("r6"), playing())
+        rule.onNodeWithText("Accueil").performClick()
+        rule.waitForIdle()
+        assertEquals(true, made.all { it.released })
+    }
+
+    @Test fun `ordre des reels stable`() {
+        val all = (1..30).map { f("$it", "$it.mp4") }
+        val order = ReelOrder()
+        val first = order.update(all.take(20))
+        assertEquals(all.take(20).toSet(), first.toSet())
+        val more = order.update(all.drop(1))
+        assertEquals(first - all[0], more.take(19))
+        assertEquals(all.drop(20).toSet(), more.drop(19).toSet())
     }
 
     @Test fun `likes et categories survivent au redemarrage`() {

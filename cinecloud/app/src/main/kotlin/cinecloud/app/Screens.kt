@@ -49,6 +49,7 @@ sealed interface Screen {
     data class SeriesInfo(val id: String) : Screen
     data class VideoFolder(val path: String) : Screen
     data class MovieFolder(val path: String) : Screen
+    data object ReelGrid : Screen
     data object Lists : Screen
     /** [name] nul = les vidéos aimées. */
     data class ListOf(val name: String?) : Screen
@@ -122,9 +123,13 @@ private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
 
     val owner = LocalLifecycleOwner.current
     val ready = !state.refreshing && state.searching == 0
-    LaunchedEffect(previews, ready, state.needPreview) {
-        // Suspendu pendant la lecture d'un film, pour lui laisser toute la connexion.
-        if (previews != null && ready) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { previews.prepare(state.needPreview) }
+    val order = remember { ReelOrder() }
+    val reels = remember(state.reels) { order.update(state.reels) }
+    val watching = tab == 4 && stack.isEmpty() && reels.isNotEmpty()
+    if (watching) LaunchedEffect(repo) { repo.streamErrors.collect { repo.say(it) } }
+    LaunchedEffect(previews, ready, state.needPreview, watching) {
+        // Suspendu pendant la lecture d'un film ou des reels, pour leur laisser toute la connexion.
+        if (previews != null && ready && !watching) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { previews.prepare(state.needPreview) }
     }
     val preparing = previews?.preparing?.collectAsStateWithLifecycle()?.value
     var skipped by remember { mutableStateOf(false) }
@@ -158,10 +163,10 @@ private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
         topBar = {
-            TopAppBar(
+            if (!watching) TopAppBar(
                 title = { Text(when (top) { null -> "CinéCloud"; Screen.Search -> "Recherche"; Screen.Settings -> "Réglages"
                     is Screen.VideoFolder -> videos?.name.orEmpty(); is Screen.MovieFolder -> films?.name.orEmpty()
-                    Screen.Lists -> "Mes listes"; is Screen.ListOf -> top.name ?: LIKES; else -> "" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    Screen.Lists -> "Mes listes"; Screen.ReelGrid -> "Reels"; is Screen.ListOf -> top.name ?: LIKES; else -> "" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { if (top != null) IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
                 actions = {
                     if (top is Screen.ListOf && top.name != null) IconButton({ removing = top.name }) { Icon(Icons.Default.Delete, "Supprimer la catégorie") }
@@ -182,7 +187,7 @@ private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
             }
         },
     ) { pad ->
-        if (preparing != null) LinearProgressIndicator({ preparing.done.toFloat() / preparing.total }, Modifier.padding(top = pad.calculateTopPadding()).fillMaxWidth())
+        if (preparing != null && !watching) LinearProgressIndicator({ preparing.done.toFloat() / preparing.total }, Modifier.padding(top = pad.calculateTopPadding()).fillMaxWidth())
         val body = Modifier.fillMaxSize().padding(pad).padding(top = if (preparing != null) 4.dp else 0.dp)
         places.SaveableStateProvider(top?.toString() ?: "onglet $tab") { when {
             movie != null -> MovieScreen(state, movie, body, onPlay) { fix = Fix(movie.files.map { it.handle }, movie.files[0].name, Override(movie.title, movie.year)) }
@@ -191,10 +196,14 @@ private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
             }
             videos != null -> VideoFolderGrid(videos, body, open, onPlay, fixFile)
             films != null -> MovieFolderGrid(state, films, body, open)
+            top == Screen.ReelGrid -> PosterGrid(body) {
+                items(state.reels, key = { it.handle }) { f -> ReelCard(state, f) { order.current = it.handle; back() } }
+            }
             top == Screen.Lists -> ListsScreen(state, body, open)
             top is Screen.ListOf -> ListScreen(state, top.name, body, open, onPlay)
             top == Screen.Search -> SearchScreen(state, body, open, onPlay)
             top == Screen.Settings -> SettingsScreen(state, body, repo::setTmdbKey) { repo.logout(); previews?.clear() }
+            watching -> ReelsFeed(state, reels, order, Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding()), onPlay) { open(Screen.ReelGrid) }
             else -> PullToRefreshBox(state.refreshing, { repo.refresh() }, body) {
                 val lib = state.library
                 val empty = lib.movies.isEmpty() && lib.series.isEmpty() && lib.unsorted.isEmpty()
@@ -205,8 +214,7 @@ private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
                     tab == 2 -> if (lib.series.isEmpty()) Message("Aucune série reconnue.") else PosterGrid {
                         items(lib.series, key = { it.id }) { SeriesCard(state, it, open) }
                     }
-                    tab == 4 -> if (state.reels.isEmpty()) Message("Aucune vidéo de moins d'une minute pour l'instant. Les durées manquantes se complètent pendant la préparation des aperçus.")
-                        else PosterGrid { items(state.reels, key = { it.handle }) { f -> ReelCard(state, f, onPlay) } }
+                    tab == 4 -> Message("Aucune vidéo de moins d'une minute pour l'instant. Les durées manquantes se complètent pendant la préparation des aperçus.")
                     else -> if (lib.unsorted.isEmpty()) Message("Aucune autre vidéo.")
                         else VideoFolderGrid(lib.videoFolders, Modifier.fillMaxSize(), open, onPlay, fixFile)
                 }
