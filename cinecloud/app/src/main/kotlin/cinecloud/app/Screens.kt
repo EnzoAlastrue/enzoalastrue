@@ -1,6 +1,8 @@
 package cinecloud.app
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -26,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -40,6 +43,7 @@ import cinecloud.core.*
 import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -202,7 +206,7 @@ private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
             top == Screen.Lists -> ListsScreen(state, body, open)
             top is Screen.ListOf -> ListScreen(state, top.name, body, open, onPlay)
             top == Screen.Search -> SearchScreen(state, body, open, onPlay)
-            top == Screen.Settings -> SettingsScreen(state, body, repo::setTmdbKey) { repo.logout(); previews?.clear() }
+            top == Screen.Settings -> SettingsScreen(state, repo, body, repo::setTmdbKey) { repo.logout(); previews?.clear() }
             watching -> ReelsFeed(state, reels, order, Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding()), onPlay) { open(Screen.ReelGrid) }
             else -> PullToRefreshBox(state.refreshing, { repo.refresh() }, body) {
                 val lib = state.library
@@ -538,7 +542,34 @@ private fun SearchScreen(state: State, modifier: Modifier, open: (Screen) -> Uni
 }
 
 @Composable
-private fun SettingsScreen(state: State, modifier: Modifier, saveKey: (String) -> Unit, logout: () -> Unit) {
+private fun BackupSection(repo: Repo) {
+    val files = LocalContext.current.contentResolver
+    val scope = rememberCoroutineScope()
+    fun work(done: String, failed: String, job: () -> Boolean) = scope.launch {
+        // Jusqu'au bout, même si on quitte les réglages.
+        withContext(NonCancellable + Dispatchers.IO) { repo.say(if (runCatching(job).getOrDefault(false)) done else failed) }
+    }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) work("Sauvegarde enregistrée.", "La sauvegarde n'a pas pu être enregistrée.") {
+            files.openOutputStream(uri, "wt")!!.use { it.write(repo.backup().toByteArray()) }
+            true
+        }
+    }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) work("Tes listes sont de retour.", "Ce fichier n'est pas une sauvegarde CinéCloud.") {
+            repo.restore(files.openInputStream(uri)!!.use { it.readBytes() }.decodeToString())
+        }
+    }
+    Text("Mes listes", style = MaterialTheme.typography.titleLarge)
+    Text("Mets à l'abri tes likes, tes catégories, ta progression et tes corrections dans un fichier. Tes vidéos n'y sont pas.")
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button({ save.launch("cinecloud-sauvegarde.json") }) { Text("Sauvegarder") }
+        OutlinedButton({ open.launch(arrayOf("*/*")) }) { Text("Restaurer") }
+    }
+}
+
+@Composable
+private fun SettingsScreen(state: State, repo: Repo, modifier: Modifier, saveKey: (String) -> Unit, logout: () -> Unit) {
     var key by remember { mutableStateOf(state.data.tmdbKey) }
     var confirm by remember { mutableStateOf(false) }
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -548,11 +579,13 @@ private fun SettingsScreen(state: State, modifier: Modifier, saveKey: (String) -
         Button({ saveKey(key) }, enabled = key.trim() != state.data.tmdbKey) { Text("Enregistrer la clé") }
         Text("This product uses the TMDB API but is not endorsed or certified by TMDB.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
+        BackupSection(repo)
+        HorizontalDivider(Modifier.padding(vertical = 12.dp))
         Text("Compte MEGA", style = MaterialTheme.typography.titleLarge)
         OutlinedButton({ confirm = true }) { Text("Se déconnecter") }
     }
     if (confirm) AlertDialog({ confirm = false }, title = { Text("Se déconnecter ?") },
-        text = { Text("Ta progression, tes likes, tes catégories et tes corrections seront effacés de ce téléphone. Tes fichiers MEGA ne changent pas.") },
+        text = { Text("Ta progression, tes likes, tes catégories et tes corrections seront effacés de ce téléphone. Pour les garder, enregistre d'abord une sauvegarde. Tes fichiers MEGA ne changent pas.") },
         confirmButton = { TextButton(logout) { Text("Se déconnecter") } }, dismissButton = { TextButton({ confirm = false }) { Text("Annuler") } })
 }
 

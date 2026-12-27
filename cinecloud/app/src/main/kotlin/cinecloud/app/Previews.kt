@@ -74,6 +74,9 @@ class Previews(
         else visible.withPermit { stored(file) ?: extractOnce(file) }
     }
 
+    /** Aperçu déjà prêt, sans rien demander à MEGA. */
+    suspend fun ready(file: MegaFile): Preview? = memory[file.handle] ?: withContext(Dispatchers.IO) { stored(file) }
+
     /** Prépare tout ce qui manque, [WORKERS] vidéos à la fois. S'arrête à la fin de la vidéo en cours si on l'annule. */
     suspend fun prepare(files: List<MegaFile>) = withContext(Dispatchers.IO) {
         val todo = files.filter { (!vault.has(it.handle) && !migrate(it)) || needsDuration(it) }
@@ -215,6 +218,7 @@ class Previews(
     }
 }
 
+/** [moving] faux : une image fixe, et seulement si elle est déjà prête (la vidéo elle-même est en train de charger). */
 @Composable
 fun VideoPreview(
     file: MegaFile, modifier: Modifier, scale: ContentScale = ContentScale.Crop,
@@ -225,12 +229,13 @@ fun VideoPreview(
     var preview by remember(file.handle) { mutableStateOf<Preview?>(null) }
     var index by remember(file.handle) { mutableIntStateOf(0) }
     LaunchedEffect(file.handle, previews) {
+        if (!moving) { preview = previews?.ready(file); return@LaunchedEffect }
         // En pause pendant la lecture d'un film, pour lui laisser toute la connexion.
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             if (preview !is Preview.Frames) preview = previews?.load(file)
             while ((preview as? Preview.Missing)?.retry == true) { delay(10_000); preview = previews?.load(file) }
             val n = (preview as? Preview.Frames)?.images?.size ?: 0
-            while (moving && n > 1) { delay(900); index = (index + 1) % n }
+            while (n > 1) { delay(900); index = (index + 1) % n }
         }
     }
     Box(modifier.background(background), Alignment.Center) {

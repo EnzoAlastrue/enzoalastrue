@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -74,6 +75,8 @@ class ReelUi {
     /** Arrêtée d'elle-même : assez de tours, casque débranché ou autre appli qui prend le son. */
     var stopped by mutableStateOf(false)
     var failed by mutableStateOf(false)
+    /** L'échec vient de la connexion ou du quota, pas de la vidéo. */
+    var offline by mutableStateOf(false)
 }
 
 val LocalReelPlayers = staticCompositionLocalOf<((MegaFile) -> ReelPlayer)?> { null }
@@ -128,7 +131,10 @@ class ExoReelPlayer(context: Context, url: String, size: Long) : ReelPlayer, Pla
         if (!play && reason != Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) ui.stopped = true
     }
 
-    override fun onPlayerError(error: PlaybackException) { ui.failed = true }
+    override fun onPlayerError(error: PlaybackException) {
+        ui.offline = error.errorCode in PlaybackException.ERROR_CODE_IO_UNSPECIFIED until PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
+        ui.failed = true
+    }
 
     private companion object { const val MB = 1024 * 1024 }
 }
@@ -195,8 +201,9 @@ private fun ReelPage(state: State, file: MegaFile, load: Boolean, active: Boolea
         if (ui?.ready != true) VideoPreview(file, Modifier.fillMaxSize(), ContentScale.Fit, Color.Black, moving = false)
         if (active && ui != null && !ui.ready && !ui.failed && !paused) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
         if (ui?.failed == true) Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.7f), MaterialTheme.shapes.large).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Cette vidéo ne se lit pas ici.", color = Color.White)
-            TextButton({ onPlay(file) }) { Text("Ouvrir dans le lecteur") }
+            Text(if (ui.offline) "La vidéo ne charge pas. Vérifie ta connexion." else "Cette vidéo ne se lit pas ici.", color = Color.White, textAlign = TextAlign.Center)
+            if (ui.offline) TextButton({ currentTap() }) { Text("Réessayer") }
+            else TextButton({ onPlay(file) }) { Text("Ouvrir dans le lecteur") }
         }
         else if (active && (paused || stopped)) Icon(Icons.Default.PlayArrow, null, Modifier.align(Alignment.Center).size(88.dp), tint = Color.White.copy(alpha = 0.7f))
 

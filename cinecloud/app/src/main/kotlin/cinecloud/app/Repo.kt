@@ -40,6 +40,16 @@ data class UserData(
     val lists: Map<String, Set<String>> = emptyMap(),
 )
 
+/** Ce qu'on peut mettre à l'abri dans un fichier : ni compte, ni clé, ni nom de vidéo. */
+@Serializable
+data class Backup(
+    val app: String = "",
+    val likes: Set<String> = emptySet(),
+    val lists: Map<String, Set<String>> = emptyMap(),
+    val overrides: Map<String, Override> = emptyMap(),
+    val progress: Map<String, Progress> = emptyMap(),
+)
+
 /** Ce qu'on aime ou range : une vidéo, un film (toutes ses versions) ou une série. */
 data class Mark(val name: String, val ids: List<String>) {
     fun isIn(set: Set<String>) = ids.any { it in set }
@@ -247,6 +257,24 @@ class Repo(
     fun toggleInList(m: Mark, name: String) = edit { d -> d.copy(lists = d.lists + (name to m.toggleIn(d.lists[name].orEmpty()))) }
 
     fun deleteList(name: String) = edit { it.copy(lists = it.lists - name) }
+
+    fun backup(): String = state.value.data.run { json.encodeToString(Backup("cinecloud", likes, lists, overrides, progress)) }
+
+    /** Ajoute une sauvegarde à ce qui existe déjà, sans rien effacer. Faux si ce n'en est pas une. */
+    fun restore(text: String): Boolean {
+        val b = runCatching { json.decodeFromString<Backup>(text) }.getOrNull()?.takeIf { it.app == "cinecloud" } ?: return false
+        edit { d ->
+            d.copy(
+                likes = d.likes + b.likes,
+                lists = d.lists + b.lists.mapValues { (name, ids) -> d.lists[name].orEmpty() + ids },
+                overrides = b.overrides + d.overrides,
+                progress = d.progress + b.progress.filter { (h, p) -> p.at > (d.progress[h]?.at ?: -1) },
+            )
+        }
+        rebuild()
+        fetchMetas()
+        return true
+    }
 
     fun knowsDuration(f: MegaFile) = f.seconds > 0 || f.handle in durations.value
     fun setDuration(f: MegaFile, seconds: Int) = durations.update { it + (f.handle to seconds) }

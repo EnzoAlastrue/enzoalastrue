@@ -186,6 +186,13 @@ class AppTest {
         assertEquals(listOf(second), playing())
         repeat(2) { pager.performTouchInput { doubleClick(center) }; rule.mainClock.advanceTimeBy(1000) }
         assertEquals(setOf(second), repo.state.value.data.likes)
+        // Coupure de réseau : on peut réessayer sur place.
+        val broken = made.last { it.playing }
+        rule.runOnIdle { broken.ui.offline = true; broken.ui.failed = true; broken.playing = false }
+        rule.onNodeWithText("Réessayer").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(second), playing())
+        rule.runOnIdle { broken.ui.failed = false }
         // Choisir dans la grille lance cette vidéo-là, et changer d'onglet arrête tout.
         rule.onNodeWithContentDescription("Voir tous les reels").performClick()
         rule.waitForIdle()
@@ -223,6 +230,37 @@ class AppTest {
         assertEquals(true, again.knowsDuration(f("a", "a.mp4")))
         again.toggleLike(Mark("", listOf("a2", "a"))) // une autre version du même film
         assertEquals(emptySet(), again.state.value.data.likes)
+    }
+
+    @Test fun `sauvegarde puis restauration`() {
+        fun fresh() = Repo(vault(), "http://127.0.0.1:1/").also { r -> rule.waitUntil(5000) { r.state.value.loaded } }
+        val old = fresh()
+        old.setTmdbKey("cle-secrete")
+        old.toggleLike(Mark("", listOf("a")))
+        old.toggleInList(Mark("", listOf("a")), "Été")
+        old.setOverride(listOf("x"), Override("Heat", 1995))
+        old.setProgress("a", 50_000, 100_000)
+        val text = old.backup()
+        assertFalse("cle-secrete" in text)
+        val new = fresh()
+        new.toggleLike(Mark("", listOf("b")))
+        new.toggleInList(Mark("", listOf("b")), "Été")
+        assertEquals(true, new.restore(text))
+        val d = new.state.value.data
+        assertEquals(setOf("a", "b"), d.likes)
+        assertEquals(mapOf("Été" to setOf("a", "b")), d.lists)
+        assertEquals(Override("Heat", 1995), d.overrides["x"])
+        assertEquals(50_000, d.progress["a"]?.position)
+        for (bad in listOf("", "{}", "[1]", "n'importe quoi")) assertFalse(new.restore(bad))
+        assertEquals(d, new.state.value.data)
+    }
+
+    @Test fun `reglages`() {
+        rule.setContent { view = LocalView.current; AppTheme { Surface { Root(state(), Repo(vault(), "http://127.0.0.1:1/")) {} } } }
+        rule.onNodeWithContentDescription("Réglages").performClick()
+        rule.onNodeWithText("Sauvegarder").assertHasClickAction()
+        rule.onNodeWithText("Restaurer").assertHasClickAction()
+        shot("reglages")
     }
 
     @Test fun `formulaire de categorie`() {
