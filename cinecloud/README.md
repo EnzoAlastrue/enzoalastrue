@@ -1,6 +1,6 @@
 # CinéCloud
 
-Vidéothèque Android personnelle : retrouve les films et séries d'un compte MEGA et les lit en streaming, sans l'appli MEGA ni téléchargement préalable. L'appli ne modifie jamais le cloud.
+Vidéothèque Android personnelle : retrouve les films et séries d'un ou plusieurs comptes MEGA (un par profil) et les lit en streaming, sans l'appli MEGA ni téléchargement préalable. L'appli ne modifie jamais le cloud.
 
 - `core/` : client MEGA en lecture seule, déchiffrement à la volée, classement par nom de fichier, TMDB.
 - `app/` : interface, stockage chiffré, lecteur libVLC.

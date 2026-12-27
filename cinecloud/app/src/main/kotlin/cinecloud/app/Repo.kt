@@ -133,7 +133,8 @@ class Repo(
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     private val mega = MegaClient(http.newBuilder().readTimeout(120, TimeUnit.SECONDS).build(), gateway)
-    private val server by lazy { StreamServer(http, { mega.downloadUrl(it) }) { streamErrors.tryEmit(explain(it)) } }
+    private val lazyServer = lazy { StreamServer(http, { mega.downloadUrl(it) }) { streamErrors.tryEmit(explain(it)) } }
+    private val server by lazyServer
 
     val streamErrors = MutableSharedFlow<String>(extraBufferCapacity = 4)
     private val _state = MutableStateFlow(State())
@@ -179,14 +180,21 @@ class Repo(
         refresh()
     }
 
-    fun logout() {
+    /** Rend la main tout de suite ; la tâche rendue finit quand tout est effacé et MEGA prévenu. */
+    fun logout(): Job {
         metaJob?.cancel()
         files = emptyList()
         durations.value = emptyMap()
         // Hors ligne aussi, les clés doivent disparaître : on efface avant de prévenir MEGA.
         _state.update { State(loaded = true, data = UserData(tmdbKey = it.data.tmdbKey)) }
         saves.value = _state.value.data
-        scope.launch { vault.delete("session"); vault.delete("files"); vault.delete("durees"); mega.logout() }
+        return scope.launch { vault.delete("session"); vault.delete("files"); vault.delete("durees"); mega.logout() }
+    }
+
+    /** Arrête tout : plus rien ne sera écrit. */
+    suspend fun close() {
+        scope.coroutineContext.job.cancelAndJoin()
+        if (lazyServer.isInitialized()) server.close()
     }
 
     fun refresh(): Job = scope.launch {

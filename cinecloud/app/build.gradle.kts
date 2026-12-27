@@ -14,8 +14,8 @@ android {
         applicationId = "fr.cinecloud"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 7
+        versionName = "1.6"
         buildConfigField("String", "MEGA_GATEWAY", "\"https://g.api.mega.co.nz/\"")
     }
     buildTypes {

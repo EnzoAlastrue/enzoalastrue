@@ -5,10 +5,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(
@@ -27,15 +32,26 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Appli toujours sombre : icônes système claires.
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
+        val profiles = (application as App).profiles
+        if (savedInstanceState == null) profiles.restart()
         setContent {
             AppTheme {
-                val state by repo.state.collectAsStateWithLifecycle()
-                val app = application as App
-                CompositionLocalProvider(
-                    LocalPreviews provides app.previews,
-                    LocalReelPlayers provides { ExoReelPlayer(this, repo.url(it), it.size) },
-                ) {
-                    Surface { Root(state, repo, onPlay = { PlayerActivity.start(this, it) }) }
+                Surface(Modifier.fillMaxSize()) {
+                    val all by profiles.state.collectAsStateWithLifecycle()
+                    val now = all.current
+                    val scope = rememberCoroutineScope()
+                    if (!all.loaded) Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+                    else if (now == null) ProfilesScreen(all.list, profiles::open, { name, color -> scope.launch { profiles.add(name, color) } }, profiles::edit) { profiles.remove(it) }
+                    // Rien de l'écran d'un profil ne doit survivre au changement.
+                    else key(now.id) {
+                        val state by now.repo.state.collectAsStateWithLifecycle()
+                        CompositionLocalProvider(
+                            LocalPreviews provides now.previews,
+                            LocalReelPlayers provides { ExoReelPlayer(this, now.repo.url(it), it.size) },
+                        ) {
+                            Root(state, now.repo, all.list.firstOrNull { it.id == now.id }, profiles::leave) { PlayerActivity.start(this, it) }
+                        }
+                    }
                 }
             }
         }

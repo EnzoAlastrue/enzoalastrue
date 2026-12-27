@@ -4,6 +4,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -261,6 +263,96 @@ class AppTest {
         rule.onNodeWithText("Sauvegarder").assertHasClickAction()
         rule.onNodeWithText("Restaurer").assertHasClickAction()
         shot("reglages")
+    }
+
+    private fun profiles(dir: java.io.File) = Profiles(dir, { d -> Vault(d) { SecretKeySpec(ByteArray(32) { 7 }, "AES") } }, "http://127.0.0.1:1/") { _, _ -> null }
+        .also { p -> rule.waitUntil(5000) { p.state.value.loaded } }
+
+    @Test fun `le compte d'avant devient le premier profil, les autres sont separes`() = kotlinx.coroutines.runBlocking {
+        val dir = Files.createTempDirectory("p").toFile()
+        val old = Repo(Vault(dir) { SecretKeySpec(ByteArray(32) { 7 }, "AES") }, "http://127.0.0.1:1/")
+        rule.waitUntil(5000) { old.state.value.loaded }
+        old.toggleLike(Mark("", listOf("a")))
+        old.setTmdbKey("cle")
+        rule.waitUntil(5000) { dir.resolve("data.bin").exists() }
+        Thread.sleep(300)
+        old.close()
+
+        val all = profiles(dir)
+        assertEquals(listOf(Profile(Profiles.FIRST, "Moi")), all.state.value.list)
+        rule.waitUntil(5000) { all.state.value.current?.repo?.state?.value?.loaded == true } // seul : ouvert directement
+        assertEquals(setOf("a"), all.state.value.current!!.repo.state.value.data.likes)
+
+        all.add("Anna", 2)
+        val anna = all.state.value.current!!
+        rule.waitUntil(5000) { anna.repo.state.value.loaded }
+        assertEquals("cle", anna.repo.state.value.data.tmdbKey)
+        assertEquals(emptySet(), anna.repo.state.value.data.likes)
+        anna.repo.toggleLike(Mark("", listOf("z")))
+        assertEquals(setOf("a"), all.run { open(Profiles.FIRST); state.value.current!!.repo.state.value.data.likes })
+        all.edit(Profiles.FIRST, "Enzo", 1)
+        rule.waitUntil(5000) { all.state.value.list[0].name == "Enzo" && dir.resolve("profils/${anna.id}/data.bin").exists() }
+        Thread.sleep(300)
+
+        // Au lancement suivant : on demande qui regarde.
+        dir.resolve("profils/orphelin").mkdirs()
+        val again = profiles(dir)
+        assertEquals(listOf("Enzo" to 1, "Anna" to 2), again.state.value.list.map { it.name to it.color })
+        assertNull(again.state.value.current)
+        assertFalse(dir.resolve("profils/orphelin").exists())
+        again.open(anna.id)
+        rule.waitUntil(5000) { again.state.value.current!!.repo.state.value.loaded }
+        assertEquals(setOf("z"), again.state.value.current!!.repo.state.value.data.likes)
+        again.restart()
+        assertNull(again.state.value.current)
+
+        // Supprimer l'un ne touche pas à l'autre, dans les deux sens.
+        again.remove(anna.id).join()
+        assertFalse(dir.resolve("profils/${anna.id}").exists())
+        assertEquals(true, dir.resolve("data.bin").exists())
+        again.add("Zoé", 0)
+        again.remove(Profiles.FIRST).join()
+        assertFalse(dir.resolve("data.bin").exists())
+        assertEquals(listOf("Zoé"), profiles(dir).state.value.list.map { it.name })
+    }
+
+    @Test fun `qui regarde`() {
+        var list by mutableStateOf(emptyList<Profile>())
+        val done = mutableListOf<String>()
+        rule.setContent {
+            view = LocalView.current
+            AppTheme { Surface { ProfilesScreen(list, { done += "ouvre $it" }, { n, c -> done += "crée $n $c" }, { id, n, c -> done += "change $id $n $c" }) { done += "supprime $it" } } }
+        }
+        rule.onNodeWithText("Créer le profil").assertIsNotEnabled()
+        rule.onNodeWithText("Annuler").assertDoesNotExist()
+        rule.onNode(hasSetTextAction()).performTextInput(" Moi ")
+        rule.onNodeWithContentDescription("Violet").performClick()
+        shot("profil-nouveau")
+        rule.onNodeWithText("Créer le profil").performClick()
+        list = listOf(Profile("1", "Moi", 0), Profile("2", "Anna", 1), Profile("3", "Lucas", 2))
+        rule.onNodeWithText("Qui regarde ?").assertIsDisplayed()
+        shot("profils")
+        rule.onNodeWithText("Anna").performClick()
+        rule.onNodeWithText("Gérer les profils").performClick()
+        rule.onNodeWithText("Lucas").performClick()
+        rule.onNode(hasSetTextAction()).performTextReplacement("Léo")
+        rule.onNodeWithText("Enregistrer").performClick()
+        rule.onNodeWithText("Moi").performClick()
+        rule.onNodeWithText("Supprimer le profil").performClick()
+        rule.onNodeWithText("Supprimer").performClick()
+        assertEquals(listOf("crée Moi 3", "ouvre 2", "change 3 Léo 2", "supprime 1"), done)
+    }
+
+    @Test fun `changer de profil depuis l'accueil et la connexion`() {
+        var left = 0
+        var s by mutableStateOf(state())
+        rule.setContent { view = LocalView.current; AppTheme { Surface { Root(s, Repo(vault(), "http://127.0.0.1:1/"), Profile("2", "Anna", 1), { left++ }) {} } } }
+        shot("accueil-profil")
+        rule.onNodeWithContentDescription("Changer de profil").performClick()
+        s = State(loaded = true)
+        rule.onNodeWithText("Connecte le compte MEGA du profil « Anna ».").assertIsDisplayed()
+        rule.onNodeWithText("Changer de profil").performScrollTo().performClick()
+        assertEquals(2, left)
     }
 
     @Test fun `formulaire de categorie`() {

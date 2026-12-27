@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -65,16 +67,16 @@ sealed interface Screen {
 class Fix(val handles: List<String>, val name: String, val start: Override)
 
 @Composable
-fun Root(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
+fun Root(state: State, repo: Repo, profile: Profile? = null, leave: () -> Unit = {}, onPlay: (MegaFile) -> Unit) {
     when {
         !state.loaded -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-        !state.loggedIn -> LoginScreen(state.message, repo::login)
-        else -> MarksHost(state.data, repo) { Browser(state, repo, onPlay) }
+        !state.loggedIn -> LoginScreen(state.message, profile, leave, repo::login)
+        else -> MarksHost(state.data, repo) { Browser(state, repo, profile, leave, onPlay) }
     }
 }
 
 @Composable
-fun LoginScreen(notice: String?, login: suspend (String, String, String?) -> Unit) {
+fun LoginScreen(notice: String?, profile: Profile? = null, leave: () -> Unit = {}, login: suspend (String, String, String?) -> Unit) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
@@ -82,10 +84,11 @@ fun LoginScreen(notice: String?, login: suspend (String, String, String?) -> Uni
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(notice) }
     val scope = rememberCoroutineScope()
+    BackHandler(profile != null) { leave() }
     Box(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 420.dp).padding(top = 48.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("CinéCloud", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
-            Text("Connecte ton compte MEGA pour retrouver tes films et séries.")
+            Text(if (profile == null) "Connecte ton compte MEGA pour retrouver tes films et séries." else "Connecte le compte MEGA du profil « ${profile.name} ».")
             OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text("E-mail MEGA") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
             OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Mot de passe") }, singleLine = true,
@@ -105,6 +108,7 @@ fun LoginScreen(notice: String?, login: suspend (String, String, String?) -> Uni
             }, Modifier.fillMaxWidth(), enabled = !busy && email.isNotBlank() && password.isNotEmpty() && (!askCode || code.length == 6)) {
                 Text(if (busy) "Connexion…" else "Se connecter")
             }
+            if (profile != null) TextButton(leave, Modifier.align(Alignment.CenterHorizontally)) { Text("Changer de profil") }
             Text("Tes identifiants sont envoyés uniquement à MEGA. Le mot de passe n'est pas enregistré, et l'appli ne modifie jamais tes fichiers.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -113,7 +117,7 @@ fun LoginScreen(notice: String?, login: suspend (String, String, String?) -> Uni
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
+private fun Browser(state: State, repo: Repo, profile: Profile?, leave: () -> Unit, onPlay: (MegaFile) -> Unit) {
     val stack = remember { mutableStateListOf<Screen>() }
     var tab by remember { mutableIntStateOf(0) }
     var fix by remember { mutableStateOf<Fix?>(null) }
@@ -178,6 +182,7 @@ private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
                         IconButton({ open(Screen.Lists) }) { Icon(Icons.Default.FavoriteBorder, "Mes listes") }
                         IconButton({ open(Screen.Search) }) { Icon(Icons.Default.Search, "Rechercher") }
                         IconButton({ open(Screen.Settings) }) { Icon(Icons.Default.Settings, "Réglages") }
+                        if (profile != null) IconButton(leave, Modifier.semantics { contentDescription = "Changer de profil" }) { Avatar(profile, 28.dp) }
                     }
                 },
             )
@@ -585,7 +590,7 @@ private fun SettingsScreen(state: State, repo: Repo, modifier: Modifier, saveKey
         OutlinedButton({ confirm = true }) { Text("Se déconnecter") }
     }
     if (confirm) AlertDialog({ confirm = false }, title = { Text("Se déconnecter ?") },
-        text = { Text("Ta progression, tes likes, tes catégories et tes corrections seront effacés de ce téléphone. Pour les garder, enregistre d'abord une sauvegarde. Tes fichiers MEGA ne changent pas.") },
+        text = { Text("Pour ce profil, ta progression, tes likes, tes catégories et tes corrections seront effacés de ce téléphone. Pour les garder, enregistre d'abord une sauvegarde. Tes fichiers MEGA ne changent pas.") },
         confirmButton = { TextButton(logout) { Text("Se déconnecter") } }, dismissButton = { TextButton({ confirm = false }) { Text("Annuler") } })
 }
 

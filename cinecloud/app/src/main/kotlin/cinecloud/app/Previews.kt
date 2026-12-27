@@ -52,7 +52,7 @@ data class Preparing(val done: Int, val total: Int, val firstTime: Boolean)
 class Previews(
     private val context: Context,
     private val vault: Vault,
-    private val oldVault: Vault, // aperçus de la version 1.1
+    private val oldVault: Vault?, // aperçus de la version 1.1
     private val read: (MegaFile, Long, Int) -> ByteArray,
     private val knowsDuration: (MegaFile) -> Boolean,
     private val foundDuration: (MegaFile, Int) -> Unit,
@@ -116,7 +116,10 @@ class Previews(
         }
     }
 
-    fun clear() { account++; memory.evictAll(); vault.clear(); oldVault.clear() }
+    fun clear() { account++; memory.evictAll(); vault.clear(); oldVault?.clear() }
+
+    /** Libère la mémoire quand un autre profil prend la place. */
+    fun rest() = memory.evictAll()
 
     private fun metered() = context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
 
@@ -124,8 +127,8 @@ class Previews(
     private fun needsDuration(file: MegaFile) = file.size < 400_000_000 && !knowsDuration(file)
 
     private fun migrate(file: MegaFile): Boolean {
-        val old = oldVault.readBytes(file.handle) ?: return false
-        return runCatching { vault.writeBytes(file.handle, old); oldVault.delete(file.handle) }.isSuccess
+        val old = oldVault?.readBytes(file.handle) ?: return false
+        return runCatching { vault.writeBytes(file.handle, old); oldVault?.delete(file.handle) }.isSuccess
     }
 
     private fun stored(file: MegaFile): Preview? {

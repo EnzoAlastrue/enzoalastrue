@@ -65,6 +65,7 @@ interface PlayerActions {
 }
 
 class PlayerActivity : ComponentActivity(), PlayerActions {
+    private lateinit var repo: Repo
     private lateinit var vlc: LibVLC
     private lateinit var player: MediaPlayer
     private lateinit var video: VLCVideoLayout
@@ -81,6 +82,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Appli relancée par Android : on repasse par « Qui regarde ? ».
+        repo = (application as App).profiles.state.value.current?.repo ?: return finish()
         // Appli toujours sombre : icônes système claires.
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -259,6 +262,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     }
 
     override fun onDestroy() {
+        if (!::video.isInitialized) return super.onDestroy()
         unregisterReceiver(unplugged)
         audioManager.abandonAudioFocusRequest(focus)
         player.setEventListener(null)
