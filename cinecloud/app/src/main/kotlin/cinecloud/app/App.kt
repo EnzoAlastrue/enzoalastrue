@@ -14,7 +14,7 @@ class App : Application() {
             val saved = main.readBytes("apercus-cle") ?: ByteArray(32).also { SecureRandom().nextBytes(it); main.writeBytes("apercus-cle", it) }
             SecretKeySpec(saved, "AES")
         }
-        Previews(this, Vault(filesDir.resolve("apercus").apply { mkdirs() }) { key }, Vault(cacheDir.resolve("previews")), repo::read)
+        Previews(this, Vault(filesDir.resolve("apercus").apply { mkdirs() }) { key }, Vault(cacheDir.resolve("previews")), repo::read, repo::knowsDuration, repo::setDuration)
     }
 }
 

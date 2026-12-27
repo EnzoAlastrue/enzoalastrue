@@ -28,7 +28,12 @@ class Library private constructor(
     fun next(series: Series, current: Episode): Episode? =
         series.episodes.getOrNull(series.episodes.indexOf(current) + 1)
 
-    fun find(handle: String): MegaFile? = all.firstOrNull { it.handle == handle }
+    /** Toutes les vidéos, les plus récentes d'abord. */
+    val videos by lazy { all.filter { NameParser.isVideo(it.name) }.sortedByDescending { it.added } }
+    private val byHandle by lazy { all.associateBy { it.handle } }
+    private val movieByHandle by lazy { movies.flatMap { m -> m.files.map { it.handle to m } }.toMap() }
+
+    fun find(handle: String): MegaFile? = byHandle[handle]
 
     /** Série et épisode auxquels appartient un fichier. */
     fun episodeOf(handle: String): Pair<Series, Episode>? {
@@ -36,7 +41,7 @@ class Library private constructor(
         return null
     }
 
-    fun movieOf(handle: String): Movie? = movies.firstOrNull { m -> m.files.any { it.handle == handle } }
+    fun movieOf(handle: String): Movie? = movieByHandle[handle]
 
     /** Sous-titres séparés : même dossier, même début de nom. */
     fun subtitles(video: MegaFile): List<MegaFile> {

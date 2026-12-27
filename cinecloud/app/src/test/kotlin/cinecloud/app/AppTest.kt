@@ -1,6 +1,8 @@
 package cinecloud.app
 
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -97,6 +99,72 @@ class AppTest {
         val id = lib.series[0].id
         assertEquals(1, s.copy(data = s.data.copy(dismissed = mapOf(id to 5L))).resume.size)
         assertEquals(2, s.copy(data = s.data.copy(dismissed = mapOf(id to 4L))).resume.size)
+    }
+
+    @Test fun `reels, likes et categories`() {
+        val short = (1..5).map { MegaFile("r$it", "Actrices/Anna/court $it.mp4", 9_000_000, "", added = it.toLong(), seconds = 10 * it) }
+        val files = short + listOf(MegaFile("l", "long.mp4", 9, "", seconds = 60), f("p", "sonde.mp4"), f("x", "inconnue.mp4"), f("h", "Heat.1995.mkv"))
+        val repo = Repo(vault(), "http://127.0.0.1:1/")
+        val library = Library.build(files)
+        rule.waitUntil(5000) { repo.state.value.loaded }
+        rule.setContent {
+            view = LocalView.current
+            val real by repo.state.collectAsState()
+            AppTheme { Surface { Root(real.copy(loaded = true, loggedIn = true, library = library, durations = mapOf("p" to 59, "x" to 0)), repo) {} } }
+        }
+        rule.onNodeWithText("Reels").performClick()
+        rule.onNodeWithText("0:50").assertIsDisplayed()
+        rule.onNodeWithText("sonde.mp4").assertExists()
+        listOf("long.mp4", "inconnue.mp4").forEach { rule.onNodeWithText(it).assertDoesNotExist() }
+        rule.onAllNodesWithContentDescription("J'aime")[0].performClick()
+        rule.onAllNodesWithContentDescription("Je n'aime plus").assertCountEquals(1)
+        assertEquals(setOf("r5"), repo.state.value.data.likes)
+        val heat = State(library = library).mark(library.movies.single())
+        rule.runOnIdle { repo.toggleInList(Mark("", listOf("r1")), "Été"); repo.toggleInList(heat, "Été") }
+        shot("reels")
+        rule.onNodeWithContentDescription("Mes listes").performClick()
+        shot("listes")
+        rule.onNodeWithText("2 éléments").assertIsDisplayed()
+        rule.onNodeWithText("Été").performClick()
+        rule.onNodeWithText("court 1.mp4").assertIsDisplayed()
+        rule.onAllNodesWithText("Heat")[0].performClick()
+        rule.onNodeWithContentDescription("J'aime").performClick()
+        assertEquals(listOf("h", "r5"), repo.state.value.data.likes.toList())
+        rule.onNodeWithContentDescription("Retour").performClick()
+        rule.onNodeWithContentDescription("Supprimer la catégorie").performClick()
+        rule.onNodeWithText("Supprimer").performClick()
+        rule.onNodeWithText("Été").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Retour").performClick()
+        shot("accueil-listes")
+        assertEquals(emptyMap(), repo.state.value.data.lists)
+    }
+
+    @Test fun `likes et categories survivent au redemarrage`() {
+        val dir = Files.createTempDirectory("v").toFile()
+        fun open() = Repo(Vault(dir) { SecretKeySpec(ByteArray(32) { 7 }, "AES") }, "http://127.0.0.1:1/").also { r -> rule.waitUntil(5000) { r.state.value.loaded } }
+        val first = open()
+        first.toggleLike(Mark("", listOf("a", "a2")))
+        first.toggleInList(Mark("", listOf("b")), "À revoir")
+        first.setDuration(f("a", "a.mp4"), 12)
+        rule.waitUntil(8000) { dir.resolve("durees.bin").exists() }
+        val again = open()
+        assertEquals(setOf("a"), again.state.value.data.likes)
+        assertEquals(mapOf("À revoir" to setOf("b")), again.state.value.data.lists)
+        assertEquals(12, again.state.value.durations["a"])
+        assertEquals(true, again.knowsDuration(f("a", "a.mp4")))
+        again.toggleLike(Mark("", listOf("a2", "a"))) // une autre version du même film
+        assertEquals(emptySet(), again.state.value.data.likes)
+    }
+
+    @Test fun `formulaire de categorie`() {
+        val asked = mutableListOf<String>()
+        rule.setContent { AppTheme { Surface { SaveForm(Mark("v", listOf("a")), mapOf("Été" to setOf("a"), "Drôle" to emptySet())) { asked += it } } } }
+        val field = rule.onNode(hasSetTextAction())
+        fun create(name: String) { field.performTextInput(name); rule.onNodeWithContentDescription("Créer la catégorie").performClick() }
+        rule.onNodeWithContentDescription("Créer la catégorie").assertIsNotEnabled()
+        create(" Vacances "); create("été"); create("drôle")
+        rule.onNodeWithText("Été").performClick()
+        assertEquals(listOf("Vacances", "Drôle", "Été"), asked) // « été » la contient déjà : rien à faire
     }
 
     @Test fun `apercus seulement sans affiche sure`() {

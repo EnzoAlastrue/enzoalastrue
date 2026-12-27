@@ -53,6 +53,8 @@ class Previews(
     private val vault: Vault,
     private val oldVault: Vault, // aperçus de la version 1.1
     private val read: (MegaFile, Long, Int) -> ByteArray,
+    private val knowsDuration: (MegaFile) -> Boolean,
+    private val foundDuration: (MegaFile, Int) -> Unit,
 ) {
     private val memory = object : LruCache<String, Preview>((Runtime.getRuntime().maxMemory() / 4096).toInt()) {
         override fun sizeOf(key: String, value: Preview) =
@@ -73,7 +75,7 @@ class Previews(
 
     /** Prépare tout ce qui manque, [WORKERS] vidéos à la fois. S'arrête à la fin de la vidéo en cours si on l'annule. */
     suspend fun prepare(files: List<MegaFile>) = withContext(Dispatchers.IO) {
-        val todo = files.filter { !vault.has(it.handle) && !migrate(it) }
+        val todo = files.filter { (!vault.has(it.handle) && !migrate(it)) || needsDuration(it) }
         if (todo.isEmpty()) return@withContext
         while (metered()) delay(10_000)
         val first = !vault.has(READY)
@@ -89,7 +91,11 @@ class Previews(
                             val file = todo.getOrNull(next.getAndIncrement()) ?: break
                             // Petite coupure : on attend et on réessaie. Au-delà, ou si le quota est atteint, on s'arrête.
                             for (wait in listOf(10_000L, 30_000L, 60_000L, 0L)) {
-                                val result = if (vault.has(file.handle)) null else extractOnce(file)
+                                val result = when {
+                                    !vault.has(file.handle) -> extractOnce(file)
+                                    needsDuration(file) -> open(file) { _, _, _ -> null }
+                                    else -> null
+                                }
                                 if ((result as? Preview.Missing)?.network != true) break
                                 if (wait == 0L || result.quota) { stop.set(true); break }
                                 delay(wait)
@@ -109,6 +115,9 @@ class Previews(
     fun clear() { account++; memory.evictAll(); vault.clear(); oldVault.clear() }
 
     private fun metered() = context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+
+    /** Aperçu fait avant la 1.4, dont on ignore la durée. Un gros fichier n'est pas un reel : inutile de l'ouvrir. */
+    private fun needsDuration(file: MegaFile) = file.size < 400_000_000 && !knowsDuration(file)
 
     private fun migrate(file: MegaFile): Boolean {
         val old = oldVault.readBytes(file.handle) ?: return false
@@ -138,34 +147,46 @@ class Previews(
 
     private fun extract(file: MegaFile): Preview {
         val owner = account
-        val blocks = BlockReader(file.size, BUDGET * 2) { start, length -> read(file, start, length) }
-        val source = object : MediaDataSource() {
-            override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int) = blocks.readAt(position, buffer, offset, size)
-            override fun getSize() = file.size
-            override fun close() = Unit
-        }
         val jpegs = mutableListOf<ByteArray>()
-        val retriever = MediaMetadataRetriever()
-        try {
-            retriever.setDataSource(source)
-            val ms = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
+        val failure = open(file) { retriever, ms, blocks ->
             for (percent in POINTS) {
                 val frame = frame(retriever, ms * 1000 * percent / 100)
                 if (blocks.error != null) break
                 if (frame != null) jpegs += ByteArrayOutputStream().also { frame.compress(Bitmap.CompressFormat.JPEG, 75, it) }.toByteArray()
                 if (blocks.spent > BUDGET) break
             }
+        }
+        // Panne de réseau ou quota : on ne retient pas l'échec, on réessaiera.
+        if (failure != null && jpegs.isEmpty()) return failure
+        if (owner == account) runCatching { vault.writeBytes(file.handle, pack(jpegs)) }
+        return show(file, jpegs)
+    }
+
+    /** Ouvre la vidéo, note sa durée puis lance [use]. Rend la panne de réseau éventuelle. */
+    private fun open(file: MegaFile, use: (MediaMetadataRetriever, Long, BlockReader) -> Unit?): Preview.Missing? {
+        val owner = account
+        var seconds = 0
+        val blocks = BlockReader(file.size, BUDGET * 2) { start, length -> read(file, start, length) }
+        val source = object : MediaDataSource() {
+            override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int) = blocks.readAt(position, buffer, offset, size)
+            override fun getSize() = file.size
+            override fun close() = Unit
+        }
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(source)
+            val ms = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
+            if (ms > 0) seconds = maxOf(1, (ms / 1000).toInt())
+            use(retriever, ms, blocks)
         } catch (_: RuntimeException) {
             // Format qu'Android ne sait pas ouvrir : le lecteur VLC, lui, peut y arriver.
         } finally {
             retriever.release()
         }
-        // Panne de réseau ou quota : on ne retient pas l'échec, on réessaiera.
         val error = blocks.error
-        if (error != null && jpegs.isEmpty())
-            return (error is StreamServer.QuotaException).let { Preview.Missing(if (it) "Quota MEGA atteint" else "Aperçu indisponible", network = true, quota = it) }
-        if (owner == account) runCatching { vault.writeBytes(file.handle, pack(jpegs)) }
-        return show(file, jpegs)
+        if (owner == account && (seconds > 0 || error == null) && !knowsDuration(file)) foundDuration(file, seconds)
+        return if (error == null) null
+            else (error is StreamServer.QuotaException).let { Preview.Missing(if (it) "Quota MEGA atteint" else "Aperçu indisponible", network = true, quota = it) }
     }
 
     private fun frame(r: MediaMetadataRetriever, us: Long): Bitmap? {

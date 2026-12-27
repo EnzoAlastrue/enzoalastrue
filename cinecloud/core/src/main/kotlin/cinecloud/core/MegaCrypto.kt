@@ -1,6 +1,8 @@
 package cinecloud.core
 
 import java.math.BigInteger
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.Base64
 import javax.crypto.Cipher
@@ -86,6 +88,31 @@ object MegaCrypto {
         val p = next(); val q = next(); val d = next()
         val plain = mpi(csid, 0).first.modPow(d, p * q).toByteArray().dropWhile { it == 0.toByte() }.toByteArray()
         return b64(plain.copyOf(43))
+    }
+
+    /**
+     * Durée en secondes d'une vidéo, notée par l'appli MEGA à l'envoi (attribut 8 de `fa`) ; 0 si absente.
+     * Huit octets chiffrés en XXTEA avec la seconde moitié de la clé du fichier.
+     */
+    fun mediaSeconds(fa: String, nodeKey: ByteArray): Int {
+        val code = fa.split(':', '/').firstOrNull { it.startsWith("8*") }?.drop(2) ?: return 0
+        val raw = runCatching { b64(code) }.getOrNull()?.takeIf { it.size == 8 && nodeKey.size == 32 } ?: return 0
+        val v = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).let { intArrayOf(it.int, it.int) }
+        val k = ByteBuffer.wrap(nodeKey, 16, 16).let { b -> IntArray(4) { b.int } }
+        val delta = 0x9E3779B9.toInt()
+        fun mix(sum: Int, other: Int, p: Int) =
+            (((other ushr 5) xor (other shl 2)) + ((other ushr 3) xor (other shl 4))) xor
+                ((sum xor other) + (k[p xor ((sum ushr 2) and 3)] xor other))
+        var sum = 32 * delta // 6 + 52 / 2 tours
+        while (sum != 0) {
+            v[1] -= mix(sum, v[0], 1)
+            v[0] -= mix(sum, v[1], 0)
+            sum -= delta
+        }
+        val b = IntArray(8) { (v[it / 4] ushr (it % 4 * 8)) and 255 }
+        if (b[7] >= 254) return 0 // vidéo que MEGA n'a pas su lire
+        val time = (b[4] shr 7) + (b[5] shl 1) + (b[6] shl 9)
+        return if (b[4] and 64 != 0) time * 60 + 131100 else time
     }
 
     /** Preuve de travail anti-robot demandée par MEGA (en-tête X-Hashcash). */

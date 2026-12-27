@@ -85,6 +85,18 @@ class MegaTest {
         assertTrue(commands.all { it in setOf("us0", "us", "f") })
     }
 
+    /** Valeurs produites par le code officiel de MEGA (meganz/sdk, mediafileattribute.cpp). */
+    @Test fun `duree des videos donnee par MEGA`() {
+        login()
+        val file = client.listFiles().first { it.handle == "EPISODE1" }
+        assertEquals(42, file.seconds)
+        assertEquals(0, client.listFiles().first { it.handle == "FILM0001" }.seconds)
+        val key = MegaCrypto.b64(file.key)
+        assertEquals(7200, MegaCrypto.mediaSeconds("12:8*LvgZaNt0idg", key))
+        assertEquals(200_000.0, MegaCrypto.mediaSeconds("12:8*1DnV5ZHheQY", key).toDouble(), 60.0)
+        for (bad in listOf("", "12:0*abc", "12:8*", "12:8*abc", "12:8*1vTSj6zkBCw")) assertEquals(0, MegaCrypto.mediaSeconds(bad, key))
+    }
+
     @Test fun `surcharge puis hashcash sont reessayes`() {
         var n = 0
         onCommand = { o, x ->

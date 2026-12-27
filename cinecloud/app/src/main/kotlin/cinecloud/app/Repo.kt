@@ -12,10 +12,13 @@ import okhttp3.OkHttpClient
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
+/** En dessous de cette durée (secondes), une vidéo va dans Reels. */
+const val REEL = 60
+
 @Serializable
 data class Progress(val position: Long, val duration: Long, val at: Long) {
     val finished get() = duration > 0 && position >= duration * 0.93
-    val started get() = position > 30_000 && !finished
+    val started get() = position > 30_000 && duration >= REEL * 1000 && !finished
     val fraction get() = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
 }
 
@@ -31,7 +34,22 @@ data class UserData(
     val subtitleTrack: String? = null,
     /** Séries retirées de « Reprendre » (et quand) ; elles reviennent si on les relance. */
     val dismissed: Map<String, Long> = emptyMap(),
+    /** Fichiers (ou identifiants de séries) aimés, le dernier ajouté d'abord. */
+    val likes: Set<String> = emptySet(),
+    /** Catégories créées par l'utilisateur, même contenu que [likes]. */
+    val lists: Map<String, Set<String>> = emptyMap(),
 )
+
+/** Ce qu'on aime ou range : une vidéo, un film (toutes ses versions) ou une série. */
+data class Mark(val name: String, val ids: List<String>) {
+    fun isIn(set: Set<String>) = ids.any { it in set }
+    fun toggleIn(set: Set<String>): Set<String> = if (isIn(set)) set - ids.toSet() else setOf(ids[0]) + set
+}
+
+/** Élément d'une liste : un seul des trois est rempli. */
+data class Entry(val key: String, val series: Series? = null, val movie: Movie? = null, val file: MegaFile? = null) {
+    val cover: MegaFile get() = file ?: movie?.files?.get(0) ?: series!!.episodes[0].files[0]
+}
 
 data class Resume(val file: MegaFile, val id: String, val title: String, val subtitle: String, val fraction: Float)
 
@@ -44,7 +62,26 @@ data class State(
     val library: Library = Library.build(emptyList()),
     val data: UserData = UserData(),
     val message: String? = null,
+    /** Durées lues dans les vidéos quand MEGA ne les donne pas (secondes, 0 = illisible). */
+    val durations: Map<String, Int> = emptyMap(),
 ) {
+    val reels: List<MegaFile> by lazy { library.videos.filter { seconds(it) in 1 until REEL } }
+
+    /** 0 = inconnue. */
+    fun seconds(f: MegaFile): Int = f.seconds.takeIf { it > 0 } ?: durations[f.handle]?.takeIf { it > 0 }
+        ?: data.progress[f.handle]?.let { maxOf(1, (it.duration / 1000).toInt()) } ?: 0
+
+    /** Contenu d'une liste ; ce qui n'existe plus sur MEGA est ignoré. */
+    fun entries(ids: Set<String>): List<Entry> = ids.mapNotNull { id ->
+        library.series.firstOrNull { it.id == id }?.let { Entry(id, series = it) }
+            ?: library.movieOf(id)?.let { Entry(it.id, movie = it) }
+            ?: library.find(id)?.let { Entry(id, file = it) }
+    }.distinctBy { it.key }
+
+    fun mark(m: Movie) = Mark(title(m), m.files.map { it.handle })
+    fun mark(s: Series) = Mark(title(s), listOf(s.id))
+    fun mark(f: MegaFile) = library.movieOf(f.handle)?.let(::mark) ?: library.episodeOf(f.handle)?.let { mark(it.first) } ?: Mark(f.name, listOf(f.handle))
+
     /** Films entamés et, par série, l'épisode en cours ou le suivant. */
     val resume: List<Resume> by lazy {
         val seen = mutableSetOf<String>()
@@ -96,14 +133,26 @@ class Repo(
     private val refreshLock = Mutex()
     private val saves = MutableStateFlow<UserData?>(null)
     private var metaJob: Job? = null
+    private val durations = MutableStateFlow<Map<String, Int>>(emptyMap())
 
     init {
         scope.launch {
             val data = load<UserData>("data") ?: UserData()
             mega.session = load<MegaSession>("session")
             files = load<List<MegaFile>>("files") ?: emptyList()
-            _state.update { it.copy(loaded = true, loggedIn = mega.session != null, data = data, library = build(data)) }
+            durations.value = load<Map<String, Int>>("durees") ?: emptyMap()
+            _state.update { it.copy(durations = durations.value, loaded = true, loggedIn = mega.session != null, data = data, library = build(data)) }
             if (mega.session != null) refresh()
+        }
+        // Par paquets : pendant la préparation il en arrive des milliers.
+        scope.launch {
+            durations.collect {
+                delay(3000)
+                val latest = durations.value
+                if (latest.isEmpty() || latest == _state.value.durations) return@collect
+                _state.update { it.copy(durations = latest) }
+                runCatching { vault.write("durees", json.encodeToString(latest)) }
+            }
         }
         // Un seul écrivain, toujours la dernière version.
         scope.launch { saves.filterNotNull().collect { runCatching { vault.write("data", json.encodeToString(it)) } } }
@@ -123,10 +172,11 @@ class Repo(
     fun logout() {
         metaJob?.cancel()
         files = emptyList()
+        durations.value = emptyMap()
         // Hors ligne aussi, les clés doivent disparaître : on efface avant de prévenir MEGA.
         _state.update { State(loaded = true, data = UserData(tmdbKey = it.data.tmdbKey)) }
         saves.value = _state.value.data
-        scope.launch { vault.delete("session"); vault.delete("files"); mega.logout() }
+        scope.launch { vault.delete("session"); vault.delete("files"); vault.delete("durees"); mega.logout() }
     }
 
     fun refresh(): Job = scope.launch {
@@ -190,6 +240,16 @@ class Repo(
             d.copy(progress = d.progress - files.map { it.handle }.toSet())
         }
     }
+
+    fun toggleLike(m: Mark) = edit { it.copy(likes = m.toggleIn(it.likes)) }
+
+    /** Ajoute ou retire [m] de la catégorie, créée au besoin. */
+    fun toggleInList(m: Mark, name: String) = edit { d -> d.copy(lists = d.lists + (name to m.toggleIn(d.lists[name].orEmpty()))) }
+
+    fun deleteList(name: String) = edit { it.copy(lists = it.lists - name) }
+
+    fun knowsDuration(f: MegaFile) = f.seconds > 0 || f.handle in durations.value
+    fun setDuration(f: MegaFile, seconds: Int) = durations.update { it + (f.handle to seconds) }
 
     fun setTracks(audio: String?, subtitle: String?) = edit { it.copy(audioTrack = audio, subtitleTrack = subtitle) }
 

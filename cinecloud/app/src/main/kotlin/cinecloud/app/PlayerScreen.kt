@@ -27,7 +27,7 @@ fun clock(ms: Long): String {
 }
 
 @Composable
-fun PlayerScreen(ui: PlayerUi, actions: PlayerActions, video: View) {
+fun PlayerScreen(ui: PlayerUi, actions: PlayerActions, video: View, marks: @Composable () -> Unit = {}) {
     var controls by remember { mutableStateOf(true) }
     var tracks by remember { mutableStateOf(false) }
     var drag by remember { mutableStateOf<Float?>(null) }
@@ -57,6 +57,7 @@ fun PlayerScreen(ui: PlayerUi, actions: PlayerActions, video: View) {
             ) {
                 IconButton(actions::close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
                 Text(ui.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                marks()
                 IconButton({ act(actions::toggleFill) }) { Icon(Icons.Default.AspectRatio, "Remplir l'écran") }
                 IconButton({ tracks = true }) { Icon(Icons.Default.Subtitles, "Langue et sous-titres") }
             }

@@ -16,10 +16,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import cinecloud.core.MegaFile
 import kotlinx.coroutines.delay
@@ -36,6 +38,7 @@ data class Track(val id: Int, val name: String)
 
 /** Ce que l'écran du lecteur affiche. */
 class PlayerUi {
+    var file by mutableStateOf<MegaFile?>(null)
     var title by mutableStateOf("")
     var time by mutableLongStateOf(0L)
     var length by mutableLongStateOf(0L)
@@ -101,7 +104,17 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         player = MediaPlayer(vlc)
         player.setEventListener(::onEvent)
         video = VLCVideoLayout(this)
-        setContent { AppTheme { PlayerScreen(ui, this, video) } }
+        setContent {
+            AppTheme {
+                val state by repo.state.collectAsStateWithLifecycle()
+                MarksHost(state.data, repo) {
+                    PlayerScreen(ui, this, video) {
+                        val mark = remember(ui.file, state.library) { ui.file?.let(state::mark) }
+                        if (mark != null) { LikeButton(mark, icon = 24.dp); SaveButton(mark, icon = 24.dp) }
+                    }
+                }
+            }
+        }
 
         lifecycleScope.launch {
             val state = repo.state.first { it.loaded }
@@ -117,6 +130,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         val state = repo.state.value
         file = f
         ready = false
+        ui.file = f
         ui.title = state.label(f)
         ui.error = null; ui.buffering = true; ui.time = 0; ui.length = 0
         ui.audio = emptyList(); ui.subtitles = emptyList()

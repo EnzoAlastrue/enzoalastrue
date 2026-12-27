@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -48,6 +49,9 @@ sealed interface Screen {
     data class SeriesInfo(val id: String) : Screen
     data class VideoFolder(val path: String) : Screen
     data class MovieFolder(val path: String) : Screen
+    data object Lists : Screen
+    /** [name] nul = les vidéos aimées. */
+    data class ListOf(val name: String?) : Screen
     data object Search : Screen
     data object Settings : Screen
 }
@@ -60,7 +64,7 @@ fun Root(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
     when {
         !state.loaded -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
         !state.loggedIn -> LoginScreen(state.message, repo::login)
-        else -> Browser(state, repo, onPlay)
+        else -> MarksHost(state.data, repo) { Browser(state, repo, onPlay) }
     }
 }
 
@@ -108,6 +112,7 @@ private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
     val stack = remember { mutableStateListOf<Screen>() }
     var tab by remember { mutableIntStateOf(0) }
     var fix by remember { mutableStateOf<Fix?>(null) }
+    var removing by remember { mutableStateOf<String?>(null) }
     val open: (Screen) -> Unit = { stack.add(it) }
     val back: () -> Unit = { stack.removeLastOrNull() }
     val previews = LocalPreviews.current
@@ -139,6 +144,7 @@ private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
         is Screen.SeriesInfo -> series == null
         is Screen.VideoFolder -> videos == null
         is Screen.MovieFolder -> films == null
+        is Screen.ListOf -> top.name != null && top.name !in state.data.lists
         else -> false
     }
     LaunchedEffect(top, gone) { if (gone) back() }
@@ -154,10 +160,13 @@ private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text(when (top) { null -> "CinéCloud"; Screen.Search -> "Recherche"; Screen.Settings -> "Réglages"
-                    is Screen.VideoFolder -> videos?.name.orEmpty(); is Screen.MovieFolder -> films?.name.orEmpty(); else -> "" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    is Screen.VideoFolder -> videos?.name.orEmpty(); is Screen.MovieFolder -> films?.name.orEmpty()
+                    Screen.Lists -> "Mes listes"; is Screen.ListOf -> top.name ?: LIKES; else -> "" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { if (top != null) IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
                 actions = {
+                    if (top is Screen.ListOf && top.name != null) IconButton({ removing = top.name }) { Icon(Icons.Default.Delete, "Supprimer la catégorie") }
                     if (top == null) {
+                        IconButton({ open(Screen.Lists) }) { Icon(Icons.Default.FavoriteBorder, "Mes listes") }
                         IconButton({ open(Screen.Search) }) { Icon(Icons.Default.Search, "Rechercher") }
                         IconButton({ open(Screen.Settings) }) { Icon(Icons.Default.Settings, "Réglages") }
                     }
@@ -166,7 +175,7 @@ private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
         },
         bottomBar = {
             if (top == null) NavigationBar {
-                listOf("Accueil" to Icons.Default.Home, "Films" to Icons.Default.Movie, "Séries" to Icons.Default.Tv, "Vidéos" to Icons.Default.Folder)
+                listOf("Accueil" to Icons.Default.Home, "Films" to Icons.Default.Movie, "Séries" to Icons.Default.Tv, "Vidéos" to Icons.Default.Folder, "Reels" to Icons.Default.Bolt)
                     .forEachIndexed { i, (label, icon) ->
                         NavigationBarItem(tab == i, { tab = i }, label = { Text(label) }, icon = { Icon(icon, null) })
                     }
@@ -182,6 +191,8 @@ private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
             }
             videos != null -> VideoFolderGrid(videos, body, open, onPlay, fixFile)
             films != null -> MovieFolderGrid(state, films, body, open)
+            top == Screen.Lists -> ListsScreen(state, body, open)
+            top is Screen.ListOf -> ListScreen(state, top.name, body, open, onPlay)
             top == Screen.Search -> SearchScreen(state, body, open, onPlay)
             top == Screen.Settings -> SettingsScreen(state, body, repo::setTmdbKey) { repo.logout(); previews?.clear() }
             else -> PullToRefreshBox(state.refreshing, { repo.refresh() }, body) {
@@ -194,11 +205,18 @@ private fun Browser(state: State, repo: Repo, onPlay: (MegaFile) -> Unit) {
                     tab == 2 -> if (lib.series.isEmpty()) Message("Aucune série reconnue.") else PosterGrid {
                         items(lib.series, key = { it.id }) { SeriesCard(state, it, open) }
                     }
+                    tab == 4 -> if (state.reels.isEmpty()) Message("Aucune vidéo de moins d'une minute pour l'instant. Les durées manquantes se complètent pendant la préparation des aperçus.")
+                        else PosterGrid { items(state.reels, key = { it.handle }) { f -> ReelCard(state, f, onPlay) } }
                     else -> if (lib.unsorted.isEmpty()) Message("Aucune autre vidéo.")
                         else VideoFolderGrid(lib.videoFolders, Modifier.fillMaxSize(), open, onPlay, fixFile)
                 }
             }
         } }
+    }
+    removing?.let { name ->
+        AlertDialog({ removing = null }, title = { Text("Supprimer « $name » ?") }, text = { Text("Seule la catégorie disparaît. Tes vidéos restent sur MEGA.") },
+            confirmButton = { TextButton({ repo.deleteList(name); removing = null }) { Text("Supprimer") } },
+            dismissButton = { TextButton({ removing = null }) { Text("Annuler") } })
     }
     fix?.let { f ->
         FixDialog(f, corrected = f.handles.any { it in state.data.overrides }, close = { fix = null }) { repo.setOverride(f.handles, it); fix = null }
@@ -231,6 +249,11 @@ fun HomeTab(state: State, open: (Screen) -> Unit, onPlay: (MegaFile) -> Unit, on
                         }
                     }
                 }
+            }
+        }
+        if (state.data.likes.isNotEmpty() || state.data.lists.isNotEmpty()) item {
+            Shelf("Mes listes") {
+                items(listOf(null) + state.data.lists.keys, key = { it ?: "" }) { ListCard(state, it, open, Modifier.width(160.dp)) }
             }
         }
         if (lib.movies.isNotEmpty()) item {
@@ -315,6 +338,7 @@ private fun MovieScreen(state: State, m: Movie, modifier: Modifier, onPlay: (Meg
                 }
                 Text("${f.name} · ${gb(f.size)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            Row { LikeButton(state.mark(m)); SaveButton(state.mark(m)) }
             TextButton(onFix) { Icon(Icons.Default.Edit, null); Text("Corriger le classement", Modifier.padding(start = 8.dp)) }
         }
     }
@@ -336,6 +360,7 @@ private fun SeriesScreen(state: State, s: Series, repo: Repo, modifier: Modifier
                 Icon(Icons.Default.PlayArrow, null)
                 Text((if (current != null) "Continuer" else "Commencer") + " · S${start.season} É${start.number}", Modifier.padding(start = 8.dp))
             }
+            Row(Modifier.padding(horizontal = 8.dp)) { LikeButton(state.mark(s)); SaveButton(state.mark(s)) }
             LazyRow(contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(s.seasons) { n -> FilterChip(n == season, { chosen = n }, { Text(if (n == 0) "Bonus" else "Saison $n") }) }
             }
@@ -362,8 +387,11 @@ private fun FileCard(f: MegaFile, onPlay: (MegaFile) -> Unit, onFix: () -> Unit)
     VideoPreview(f, Modifier.fillMaxWidth().aspectRatio(16f / 9).clip(MaterialTheme.shapes.medium))
     Text(f.name, Modifier.padding(top = 6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(gb(f.size), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        IconButton(onFix) { Icon(Icons.Default.Edit, "Classer en film ou série", Modifier.size(20.dp)) }
+        Text(gb(f.size), Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val mark = Mark(f.name, listOf(f.handle))
+        LikeButton(mark, Modifier.size(40.dp))
+        SaveButton(mark, Modifier.size(40.dp))
+        IconButton(onFix, Modifier.size(40.dp)) { Icon(Icons.Default.Edit, "Classer en film ou série", Modifier.size(20.dp)) }
     }
 }
 
@@ -395,13 +423,71 @@ private fun MovieFolderCard(state: State, f: Folder<Movie>, open: (Screen) -> Un
     }
 
 @Composable
-private fun FolderCard(name: String, count: String, ratio: Float, onClick: () -> Unit, cover: @Composable () -> Unit) = Column(Modifier.clickable(onClick = onClick)) {
+private fun FolderCard(name: String, count: String, ratio: Float, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector = Icons.Default.Folder, cover: @Composable () -> Unit) = Column(modifier.clickable(onClick = onClick)) {
     Box(Modifier.fillMaxWidth().aspectRatio(ratio).clip(MaterialTheme.shapes.medium)) {
         cover()
-        Icon(Icons.Default.Folder, null, Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color.Black.copy(alpha = 0.7f), CircleShape).padding(6.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        Icon(icon, null, Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color.Black.copy(alpha = 0.7f), CircleShape).padding(6.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
     }
     Text(name, Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
     Text(count, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+private const val LIKES = "J'aime"
+
+/** Vidéo courte, en hauteur comme sur un téléphone. */
+@Composable
+private fun ReelCard(state: State, f: MegaFile, onPlay: (MegaFile) -> Unit) = Column(Modifier.clickable { onPlay(f) }) {
+    val mark = remember(f, state.library) { state.mark(f) }
+    Box(Modifier.fillMaxWidth().aspectRatio(9f / 16).clip(MaterialTheme.shapes.medium)) {
+        VideoPreview(f, Modifier.fillMaxSize())
+        CompositionLocalProvider(LocalContentColor provides Color.White) {
+            Column(Modifier.align(Alignment.BottomEnd)) { LikeButton(mark, shade = true); SaveButton(mark, shade = true) }
+            val seconds = state.seconds(f)
+            if (seconds > 0) Text(clock(seconds * 1000L), Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color.Black.copy(alpha = 0.6f), MaterialTheme.shapes.small).padding(horizontal = 6.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.labelMedium)
+        }
+    }
+    Text(f.name, Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+private fun ListCard(state: State, name: String?, open: (Screen) -> Unit, modifier: Modifier = Modifier) {
+    val ids = if (name == null) state.data.likes else state.data.lists[name].orEmpty()
+    val entries = remember(ids, state.library) { state.entries(ids) }
+    FolderCard(name ?: LIKES, "${entries.size}" + if (entries.size > 1) " éléments" else " élément", 16f / 9, { open(Screen.ListOf(name)) }, modifier,
+        if (name == null) Icons.Default.Favorite else Icons.Default.Bookmark) {
+        val first = entries.firstOrNull()
+        val poster = first?.let { state.data.metas[it.key]?.poster }
+        when {
+            poster != null -> AsyncImage(Tmdb.image(poster, 342), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            first != null -> VideoPreview(first.cover, Modifier.fillMaxSize())
+            else -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
+        }
+    }
+}
+
+@Composable
+private fun ListsScreen(state: State, modifier: Modifier, open: (Screen) -> Unit) = PosterGrid(modifier, 160.dp) {
+    items(listOf(null) + state.data.lists.keys, key = { it ?: "" }) { ListCard(state, it, open) }
+    item(span = { GridItemSpan(maxLineSpan) }) {
+        Text("Pour créer une catégorie, touche le marque-page d'une vidéo.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun ListScreen(state: State, name: String?, modifier: Modifier, open: (Screen) -> Unit, onPlay: (MegaFile) -> Unit) {
+    val ids = if (name == null) state.data.likes else state.data.lists[name].orEmpty()
+    val entries = remember(ids, state.library) { state.entries(ids) }
+    if (entries.isEmpty()) Box(modifier) { Message(if (name == null) "Touche le cœur d'une vidéo pour la retrouver ici." else "Cette catégorie est vide.") }
+    else PosterGrid(modifier) {
+        items(entries, key = { it.key }) { e ->
+            when {
+                e.series != null -> SeriesCard(state, e.series, open)
+                e.movie != null -> MovieCard(state, e.movie, open)
+                else -> ReelCard(state, e.file!!, onPlay)
+            }
+        }
+    }
 }
 
 private class Hits(
@@ -458,7 +544,7 @@ private fun SettingsScreen(state: State, modifier: Modifier, saveKey: (String) -
         OutlinedButton({ confirm = true }) { Text("Se déconnecter") }
     }
     if (confirm) AlertDialog({ confirm = false }, title = { Text("Se déconnecter ?") },
-        text = { Text("Ta progression et tes corrections seront effacées de ce téléphone. Tes fichiers MEGA ne changent pas.") },
+        text = { Text("Ta progression, tes likes, tes catégories et tes corrections seront effacés de ce téléphone. Tes fichiers MEGA ne changent pas.") },
         confirmButton = { TextButton(logout) { Text("Se déconnecter") } }, dismissButton = { TextButton({ confirm = false }) { Text("Annuler") } })
 }
 

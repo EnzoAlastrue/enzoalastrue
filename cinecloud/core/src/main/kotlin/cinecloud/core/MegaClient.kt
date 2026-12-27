@@ -15,7 +15,10 @@ data class MegaSession(val sid: String, val masterKey: String)
 
 /** Un fichier du cloud. [path] est relatif à la racine, ex. `Séries/Dark/Dark.S01E01.mkv`. */
 @Serializable
-data class MegaFile(val handle: String, val path: String, val size: Long, val key: String, val added: Long = 0) {
+data class MegaFile(val handle: String, val path: String, val size: Long, val key: String, val added: Long = 0,
+    /** Durée donnée par MEGA, 0 si inconnue. */
+    val seconds: Int = 0,
+) {
     val name get() = path.substringAfterLast('/')
     val folder get() = path.substringBeforeLast('/', "")
 }
@@ -98,6 +101,7 @@ class MegaClient(
                 handle = n.o.str("h")!!, path = path(n) ?: return@mapNotNull null,
                 size = n.o["s"]?.jsonPrimitive?.longOrNull ?: 0,
                 key = MegaCrypto.b64(n.key!!), added = n.o["ts"]?.jsonPrimitive?.longOrNull ?: 0,
+                seconds = n.o.str("fa")?.let { MegaCrypto.mediaSeconds(it, n.key) } ?: 0,
             )
         }
     }
