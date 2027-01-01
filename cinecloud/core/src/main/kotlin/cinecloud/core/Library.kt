@@ -10,6 +10,7 @@ data class Movie(val id: String, val title: String, val year: Int?, val files: L
 data class Episode(val season: Int, val number: Int, val files: List<MegaFile>)
 data class Series(val id: String, val title: String, val episodes: List<Episode>) {
     val seasons get() = episodes.map { it.season }.distinct()
+    val files get() = episodes.flatMap { it.files }
 }
 
 /** La vidéothèque. Les `files` d'un film ou épisode sont ses versions, la plus lourde d'abord. */
@@ -23,6 +24,15 @@ class Library private constructor(
             val p = NameParser.parse("$name.mkv")
             p is Parsed.Movie && NameParser.normalize(p.title) == NameParser.normalize(m.title)
         })
+    }
+
+    /** La même vidéothèque, réduite à ce que les trois filtres gardent. */
+    fun keep(movie: (Movie) -> Boolean, show: (Series) -> Boolean, video: (MegaFile) -> Boolean): Library {
+        val m = movies.filter(movie)
+        val s = series.filter(show)
+        val u = unsorted.filter(video)
+        val kept = (m.flatMap { it.files } + s.flatMap { it.files } + u).mapTo(HashSet()) { it.handle }
+        return Library(m, s, u, all.filter { it.handle in kept || !NameParser.isVideo(it.name) })
     }
 
     fun next(series: Series, current: Episode): Episode? =

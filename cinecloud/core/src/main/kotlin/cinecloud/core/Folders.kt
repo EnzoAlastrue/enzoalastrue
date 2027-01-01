@@ -12,6 +12,9 @@ class Folder<T>(val path: String, val name: String, val folders: List<Folder<T>>
 
     fun all(): Sequence<Folder<T>> = folders.asSequence().flatMap { sequenceOf(it) + it.all() }
 
+    /** Ce dossier et tous ses sous-dossiers, à plat. */
+    fun everything(): List<T> = items + folders.flatMap { it.everything() }
+
     companion object {
         /**
          * Range [items] selon leur dossier. Un dossier qui ne contient qu'un sous-dossier est sauté, pour arriver plus

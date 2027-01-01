@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
                     // Rien de l'écran d'un profil ne doit survivre au changement.
                     else key(now.id) {
                         val state by now.repo.state.collectAsStateWithLifecycle()
+                        HideFromRecents(state)
                         CompositionLocalProvider(
                             LocalPreviews provides now.previews,
                             LocalReelPlayers provides { ExoReelPlayer(this, now.repo.url(it), it.size) },

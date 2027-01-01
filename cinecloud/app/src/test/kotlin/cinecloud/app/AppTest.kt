@@ -31,7 +31,7 @@ class AppTest {
     private fun f(h: String, path: String) = MegaFile(h, path, 2_000_000_000, "")
     private val lib = Library.build(listOf(f("a", "Dark.S01E01.mkv"), f("b", "Dark.S01E02.mkv"), f("c", "Heat.1995.mkv"), f("d", "vacances.mp4")))
     private fun state(vararg p: Pair<String, Progress>) =
-        State(loaded = true, loggedIn = true, library = lib, data = UserData(progress = p.toMap()))
+        State(loaded = true, loggedIn = true, all = lib, data = UserData(progress = p.toMap()))
     private fun vault() = Vault(Files.createTempDirectory("v").toFile()) { SecretKeySpec(ByteArray(32) { 7 }, "AES") }
 
     @Test fun `reprendre propose le suivant apres un episode fini`() {
@@ -55,7 +55,7 @@ class AppTest {
     @Test fun `dossiers, retour et recherche`() {
         val files = (1..40).flatMap { a -> (1..3).map { f("$a-$it", "Actrices/Nom %02d/video $it.mp4".format(a)) } } +
             listOf(f("m1", "Films/Anna/Scene.2020.1080p.mp4"), f("m2", "Films/Anna/Autre.2021.1080p.mp4"), f("m3", "Films/Heat.1995.mkv"))
-        val s = State(loaded = true, loggedIn = true, library = Library.build(files))
+        val s = State(loaded = true, loggedIn = true, all = Library.build(files))
         val played = mutableListOf<String>()
         rule.setContent { view = LocalView.current; AppTheme { Surface { Root(s, Repo(vault(), "http://127.0.0.1:1/")) { played += it.handle } } } }
         rule.onNodeWithText("Vidéos").performClick()
@@ -113,7 +113,7 @@ class AppTest {
         rule.setContent {
             view = LocalView.current
             val real by repo.state.collectAsState()
-            AppTheme { Surface { Root(real.copy(loaded = true, loggedIn = true, library = library, durations = mapOf("p" to 59, "x" to 0)), repo) {} } }
+            AppTheme { Surface { Root(real.copy(loaded = true, loggedIn = true, all = library, durations = mapOf("p" to 59, "x" to 0)), repo) {} } }
         }
         rule.onNodeWithText("Reels").performClick()
         rule.onNodeWithContentDescription("Voir tous les reels").performClick()
@@ -123,7 +123,7 @@ class AppTest {
         rule.onAllNodesWithContentDescription("J'aime")[0].performClick()
         rule.onAllNodesWithContentDescription("Je n'aime plus").assertCountEquals(1)
         assertEquals(setOf("r5"), repo.state.value.data.likes)
-        val heat = State(library = library).mark(library.movies.single())
+        val heat = State(all = library).mark(library.movies.single())
         rule.runOnIdle { repo.toggleInList(Mark("", listOf("r1")), "Été"); repo.toggleInList(heat, "Été") }
         shot("reels")
         rule.onNodeWithContentDescription("Retour").performClick()
@@ -165,7 +165,7 @@ class AppTest {
             val context = view!!.context
             val real by repo.state.collectAsState()
             CompositionLocalProvider(LocalReelPlayers provides { f -> FakeReel(f, android.view.View(context)).also { made += it } }) {
-                AppTheme { Surface { Root(real.copy(loaded = true, loggedIn = true, library = Library.build(files)), repo) {} } }
+                AppTheme { Surface { Root(real.copy(loaded = true, loggedIn = true, all = Library.build(files)), repo) {} } }
             }
         }
         fun playing() = made.filter { it.playing }.map { it.file.handle }
@@ -355,6 +355,114 @@ class AppTest {
         assertEquals(2, left)
     }
 
+    private fun pin(code: String) = code.forEach { rule.onNodeWithText("$it").performScrollTo().performClick() }
+
+    @Test fun `code PIN, du reglage au verrou`() {
+        val files = listOf(f("d1", "Séries/Dark/Dark.S01E01.mkv"), f("n1", "Actrices/Nom 01/a.mp4"), f("n2", "Actrices/Nom 01/b.mp4"), f("v", "Vacances/plage.mp4"), f("v2", "Vacances/mer.mp4"))
+        val lib = Library.build(files)
+        val repo = Repo(vault(), "http://127.0.0.1:1/")
+        rule.waitUntil(5000) { repo.state.value.loaded }
+        repo.toggleLike(Mark("", listOf("n1")))
+        repo.toggleInList(Mark("", listOf("n1")), "Secret")
+        repo.toggleInList(Mark("", listOf("d1")), "Soirée")
+        rule.setContent {
+            view = LocalView.current
+            val real by repo.state.collectAsState()
+            AppTheme { Surface { Root(real.with(all = lib, looks = mapOf("v" to 0, "v2" to 0, "n1" to 2, "n2" to 0)).copy(loaded = true, loggedIn = true), repo) {} } }
+        }
+        rule.onNodeWithContentDescription("Verrouiller").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Réglages").performClick()
+        rule.onNodeWithText("Code PIN").performClick()
+        pin("1234"); pin("1235")
+        rule.onNodeWithText("Les deux codes sont différents. Recommence.").assertIsDisplayed()
+        pin("12")
+        shot("pin")
+        pin("34"); pin("1234")
+        shot("reglages-pin")
+        rule.onNodeWithContentDescription("Retour").performClick()
+
+        // Déverrouillé : tout est là, et l'œil dit ce qui sera caché.
+        rule.onNodeWithText("Vidéos").performClick()
+        rule.onNodeWithText("Actrices").performClick()
+        rule.onNodeWithContentDescription("Montrer sans le code").assertIsDisplayed()
+        shot("oeil")
+        rule.onNodeWithContentDescription("Retour").performClick()
+        rule.onNodeWithText("Vacances").performClick()
+        rule.onNodeWithContentDescription("Cacher sans le code").assertIsDisplayed()
+
+        // Verrouillé depuis un dossier (retour d'une autre appli) : on repart de l'onglet, sans rien de caché.
+        repo.lock()
+        rule.onNodeWithText("Dark").assertDoesNotExist()
+        rule.onNodeWithText("plage.mp4").assertIsDisplayed()
+        rule.onNodeWithText("Nom 01").assertDoesNotExist()
+        rule.onNodeWithText("Reels").performClick()
+        rule.onNodeWithText("Contenu verrouillé").assertIsDisplayed()
+        shot("verrouille")
+        rule.onNodeWithContentDescription("Mes listes").performClick()
+        rule.onNodeWithText("Soirée").assertIsDisplayed()
+        rule.onNodeWithText("Secret").assertDoesNotExist()
+        rule.onNodeWithText("0 élément").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Retour").performClick()
+
+        rule.onAllNodesWithContentDescription("Déverrouiller")[0].performClick()
+        pin("9999")
+        rule.onNodeWithText("Mauvais code.").assertIsDisplayed()
+        pin("1234")
+        rule.onNodeWithText("Vidéos").performClick()
+
+        // On corrige le tri : ce dossier restera visible, l'autre non.
+        rule.onNodeWithText("Actrices").performClick()
+        rule.onNodeWithContentDescription("Montrer sans le code").performClick()
+        rule.onNodeWithContentDescription("Cacher sans le code").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Retour").performClick()
+        rule.onNodeWithText("Vacances").performClick()
+        rule.onNodeWithContentDescription("Cacher sans le code").performClick()
+        rule.onNodeWithContentDescription("Retour").performClick()
+        rule.onNodeWithContentDescription("Verrouiller").performClick()
+        rule.onNodeWithText("a.mp4").assertIsDisplayed()
+        rule.onNodeWithText("plage.mp4").assertDoesNotExist()
+
+        // Pour le désactiver, il faut le code.
+        rule.onNodeWithContentDescription("Réglages").performClick()
+        rule.onNodeWithText("Code PIN").performClick()
+        pin("1234")
+        assertNull(repo.state.value.data.pin)
+        assertFalse(repo.state.value.locked)
+    }
+
+    @Test fun `code PIN garde, essais comptes, efface a la deconnexion`() {
+        val dir = Files.createTempDirectory("v").toFile()
+        fun open() = Repo(Vault(dir) { SecretKeySpec(ByteArray(32) { 7 }, "AES") }, "http://127.0.0.1:1/").also { r -> rule.waitUntil(5000) { r.state.value.loaded } }
+        val first = open()
+        first.lock()
+        assertFalse(first.state.value.locked) // pas de code, pas de verrou
+        first.createPin("1234")
+        assertFalse(first.state.value.locked)
+        first.setLook(f("v", "v.mp4"), 2)
+        rule.waitUntil(8000) { dir.resolve("regards.bin").exists() && dir.resolve("data.bin").exists() }
+        assertFalse("1234" in first.backup())
+        kotlinx.coroutines.runBlocking { first.close() }
+
+        val again = open()
+        assertEquals(true, again.state.value.locked)
+        assertEquals(mapOf("v" to 2), again.state.value.looks)
+        repeat(4) { assertFalse(again.unlock("0000")) }
+        assertEquals(true, again.unlock("1234"))
+        again.lock()
+        repeat(5) { assertFalse(again.unlock("0000")) }
+        assertFalse(again.unlock("1234")) // bon code, mais il faut attendre
+        assertFalse(again.removePin("1234"))
+        val d = again.state.value.data
+        val now = System.currentTimeMillis()
+        assertEquals(true, d.pinWait(now) in 50_000..60_000)
+        assertEquals(0, d.pinWait(now + 61_000))
+        assertEquals(0, d.pinWait(now - 3_600_000)) // horloge reculée
+        kotlinx.coroutines.runBlocking { again.logout().join() }
+        assertNull(again.state.value.data.pin)
+        assertFalse(again.state.value.locked)
+        assertFalse(dir.resolve("regards.bin").exists())
+    }
+
     @Test fun `formulaire de categorie`() {
         val asked = mutableListOf<String>()
         rule.setContent { AppTheme { Surface { SaveForm(Mark("v", listOf("a")), mapOf("Été" to setOf("a"), "Drôle" to emptySet())) { asked += it } } } }
@@ -369,7 +477,7 @@ class AppTest {
     @Test fun `apercus seulement sans affiche sure`() {
         fun meta(exact: Boolean) = Meta(1, "Heat", 1995, "", "/p", null, 7.0, exact)
         val id = lib.movies.single().id
-        fun need(metas: Map<String, Meta?>) = State(library = lib, data = UserData(metas = metas)).needPreview.map { it.handle }
+        fun need(metas: Map<String, Meta?>) = State(all = lib, data = UserData(metas = metas)).needPreview.map { it.handle }
         assertEquals(listOf("d"), need(emptyMap()))
         assertEquals(listOf("d"), need(mapOf(id to meta(true))))
         assertEquals(listOf("d", "c"), need(mapOf(id to meta(false))))

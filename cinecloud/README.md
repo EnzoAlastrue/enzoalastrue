@@ -14,3 +14,6 @@ Les APK sont dans `app/build/outputs/apk/release/` (`arm64-v8a` pour presque tou
 
 ## Affiches
 Clé gratuite de themoviedb.org à coller dans les réglages. This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+## Code PIN
+Un code facultatif, propre à chaque profil, cache ce qui n'est pas tout public. Le tri (`core/.../Nsfw.kt`) croise les titres reconnus par TMDB et l'avis d'un modèle d'images qui tourne sur le téléphone, sur les aperçus déjà prêts (`app/.../Eye.kt`). Dans le doute, la vidéo est cachée. Modèle : NSFWJS « MobileNetV2Mid », licence MIT (`app/src/main/assets/nsfw-LICENSE.txt`).

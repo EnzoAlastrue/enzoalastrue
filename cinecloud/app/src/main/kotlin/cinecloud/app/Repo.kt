@@ -38,7 +38,19 @@ data class UserData(
     val likes: Set<String> = emptySet(),
     /** Catégories créées par l'utilisateur, même contenu que [likes]. */
     val lists: Map<String, Set<String>> = emptyMap(),
-)
+    /** Code PIN, nul = désactivé. Ce fichier est déjà chiffré par une clé qui ne sort pas du téléphone. */
+    val pin: String? = null,
+    val pinFails: Int = 0,
+    val pinUntil: Long = 0,
+    /** Choix faits à la main pour le code PIN, voir [Nsfw.visible]. */
+    val nsfw: Map<String, Boolean> = emptyMap(),
+) {
+    /** Attente avant un nouvel essai (ms). Reculer l'horloge du téléphone ne doit pas bloquer pour de bon. */
+    fun pinWait(now: Long) = (pinUntil - now).takeIf { it in 1..PIN_WAIT } ?: 0
+}
+
+private const val PIN_TRIES = 5
+private const val PIN_WAIT = 60_000L
 
 /** Ce qu'on peut mettre à l'abri dans un fichier : ni compte, ni clé, ni nom de vidéo. */
 @Serializable
@@ -69,12 +81,31 @@ data class State(
     val refreshing: Boolean = false,
     /** Recherches TMDB en cours. */
     val searching: Int = 0,
-    val library: Library = Library.build(emptyList()),
+    /** Toute la vidéothèque. Pour l'affichage, toujours passer par [library]. */
+    val all: Library = Library.build(emptyList()),
     val data: UserData = UserData(),
     val message: String? = null,
     /** Durées lues dans les vidéos quand MEGA ne les donne pas (secondes, 0 = illisible). */
     val durations: Map<String, Int> = emptyMap(),
+    /** Un code PIN est actif et n'a pas été tapé. */
+    val locked: Boolean = false,
+    /** Ce qui reste visible sans le code. */
+    val safe: Library = Nsfw.visible(all, data.metas, emptyMap(), data.nsfw),
+    /** Ce que l'IA a vu dans les aperçus, voir [Nsfw.visible]. */
+    val looks: Map<String, Int> = emptyMap(),
 ) {
+    /** Ce qu'on a le droit de voir en ce moment. */
+    val library get() = if (locked) safe else all
+
+    /** Catégories ; verrouillé, celles qui n'ont rien à montrer ne donnent même pas leur nom. */
+    val lists: Map<String, Set<String>> by lazy { if (locked) data.lists.filter { entries(it.value).isNotEmpty() } else data.lists }
+
+    fun with(all: Library = this.all, data: UserData = this.data, looks: Map<String, Int> = this.looks) = copy(
+        all = all, data = data, looks = looks,
+        safe = if (all === this.all && data.metas === this.data.metas && data.nsfw === this.data.nsfw && looks === this.looks) safe
+            else Nsfw.visible(all, data.metas, looks, data.nsfw),
+    )
+
     val reels: List<MegaFile> by lazy { library.videos.filter { seconds(it) in 1 until REEL } }
 
     /** 0 = inconnue. */
@@ -109,9 +140,15 @@ data class State(
         }
     }
 
-    /** Vidéos montrées par leurs images, faute d'affiche sûre. */
+    /** Vidéos montrées par leurs images, faute d'affiche sûre. Préparées même verrouillées. */
     val needPreview: List<MegaFile> by lazy {
-        library.unsorted + library.movies.filter { it.id in data.metas && data.metas[it.id]?.exact != true }.flatMap { it.files }
+        all.unsorted + all.movies.filter { it.id in data.metas && data.metas[it.id]?.exact != true }.flatMap { it.files }
+    }
+
+    /** Pour le code PIN : ce que l'IA doit regarder, avec un épisode de chaque série que TMDB ne garantit pas. */
+    val needLook: List<MegaFile> by lazy {
+        if (data.pin == null) emptyList()
+        else needPreview + all.series.filter { !Nsfw.sure(it.title, data.metas[it.id]) }.map { it.episodes[0].files[0] }
     }
 
     fun title(m: Movie) = data.metas[m.id]?.title ?: m.title
@@ -145,6 +182,7 @@ class Repo(
     private val saves = MutableStateFlow<UserData?>(null)
     private var metaJob: Job? = null
     private val durations = MutableStateFlow<Map<String, Int>>(emptyMap())
+    private val looks = MutableStateFlow<Map<String, Int>>(emptyMap())
 
     init {
         scope.launch {
@@ -152,7 +190,8 @@ class Repo(
             mega.session = load<MegaSession>("session")
             files = load<List<MegaFile>>("files") ?: emptyList()
             durations.value = load<Map<String, Int>>("durees") ?: emptyMap()
-            _state.update { it.copy(durations = durations.value, loaded = true, loggedIn = mega.session != null, data = data, library = build(data)) }
+            looks.value = load<Map<String, Int>>("regards") ?: emptyMap()
+            _state.update { it.with(build(data), data, looks.value).copy(durations = durations.value, loaded = true, loggedIn = mega.session != null, locked = data.pin != null) }
             if (mega.session != null) refresh()
         }
         // Par paquets : pendant la préparation il en arrive des milliers.
@@ -163,6 +202,15 @@ class Repo(
                 if (latest.isEmpty() || latest == _state.value.durations) return@collect
                 _state.update { it.copy(durations = latest) }
                 runCatching { vault.write("durees", json.encodeToString(latest)) }
+            }
+        }
+        scope.launch {
+            looks.collect {
+                delay(3000)
+                val latest = looks.value
+                if (latest.isEmpty() || latest == _state.value.looks) return@collect
+                _state.update { it.with(looks = latest) }
+                runCatching { vault.write("regards", json.encodeToString(latest)) }
             }
         }
         // Un seul écrivain, toujours la dernière version.
@@ -185,10 +233,11 @@ class Repo(
         metaJob?.cancel()
         files = emptyList()
         durations.value = emptyMap()
+        looks.value = emptyMap()
         // Hors ligne aussi, les clés doivent disparaître : on efface avant de prévenir MEGA.
         _state.update { State(loaded = true, data = UserData(tmdbKey = it.data.tmdbKey)) }
         saves.value = _state.value.data
-        return scope.launch { vault.delete("session"); vault.delete("files"); vault.delete("durees"); mega.logout() }
+        return scope.launch { vault.delete("session"); vault.delete("files"); vault.delete("durees"); vault.delete("regards"); mega.logout() }
     }
 
     /** Arrête tout : plus rien ne sera écrit. */
@@ -228,10 +277,10 @@ class Repo(
         return Library.build(files, data.overrides, known)
     }
 
-    private fun rebuild() = _state.update { it.copy(library = build(it.data)) }
+    private fun rebuild() = _state.update { it.with(all = build(it.data)) }
 
     private fun edit(change: (UserData) -> UserData) {
-        saves.value = _state.updateAndGet { it.copy(data = change(it.data)) }.data
+        saves.value = _state.updateAndGet { it.with(data = change(it.data)) }.data
     }
 
     fun setOverride(handles: List<String>, o: Override?) {
@@ -266,6 +315,29 @@ class Repo(
 
     fun deleteList(name: String) = edit { it.copy(lists = it.lists - name) }
 
+    /** Active le code. On reste déverrouillé jusqu'à [lock]. */
+    fun createPin(code: String) = edit { it.copy(pin = code, pinFails = 0, pinUntil = 0) }
+
+    fun lock() = _state.update { it.copy(locked = it.data.pin != null) }
+
+    fun unlock(code: String): Boolean = check(code).also { ok -> if (ok) _state.update { it.copy(locked = false) } }
+
+    /** Désactive le code ; les choix faits à la main sont gardés. */
+    fun removePin(code: String): Boolean = unlock(code).also { ok -> if (ok) edit { it.copy(pin = null) } }
+
+    private fun check(code: String): Boolean {
+        val now = System.currentTimeMillis()
+        val d = state.value.data
+        if (d.pinWait(now) > 0) return false
+        val ok = code == d.pin
+        val fails = if (ok) 0 else d.pinFails + 1
+        edit { it.copy(pinFails = fails, pinUntil = if (fails >= PIN_TRIES) now + PIN_WAIT else 0) }
+        return ok
+    }
+
+    /** [key] : identifiant d'un film ou d'une série, ou [Nsfw.folderKey]. Un dossier l'emporte sur les choix de ses sous-dossiers. */
+    fun setHidden(key: String, hidden: Boolean) = edit { d -> d.copy(nsfw = d.nsfw.filterKeys { !it.startsWith("$key/") } + (key to hidden)) }
+
     fun backup(): String = state.value.data.run { json.encodeToString(Backup("cinecloud", likes, lists, overrides, progress)) }
 
     /** Ajoute une sauvegarde à ce qui existe déjà, sans rien effacer. Faux si ce n'en est pas une. */
@@ -285,6 +357,8 @@ class Repo(
     }
 
     fun knowsDuration(f: MegaFile) = f.seconds > 0 || f.handle in durations.value
+    fun knowsLook(f: MegaFile) = f.handle in looks.value
+    fun setLook(f: MegaFile, count: Int) = looks.update { it + (f.handle to count) }
     fun setDuration(f: MegaFile, seconds: Int) = durations.update { it + (f.handle to seconds) }
 
     fun setTracks(audio: String?, subtitle: String?) = edit { it.copy(audioTrack = audio, subtitleTrack = subtitle) }
@@ -297,9 +371,9 @@ class Repo(
             val tmdb = Tmdb(http, s.data.tmdbKey)
             val gate = Semaphore(4)
             val jobs = buildList<Pair<String, () -> Meta?>> {
-                s.library.movies.forEach { m -> add(m.id to { tmdb.movie(m.title, m.year) }) }
-                s.library.series.forEach { x -> add(x.id to { tmdb.series(x.title) }) }
-                s.library.unsorted.forEach { f ->
+                s.all.movies.forEach { m -> add(m.id to { tmdb.movie(m.title, m.year) }) }
+                s.all.series.forEach { x -> add(x.id to { tmdb.series(x.title) }) }
+                s.all.unsorted.forEach { f ->
                     (NameParser.parse(f.path) as? Parsed.Movie)?.let { p -> add("u:${f.handle}" to { tmdb.movie(p.title, null) }) }
                 }
             }.filter { it.first !in s.data.metas }
@@ -313,7 +387,7 @@ class Repo(
                     if (found.any { (id, m) -> id.startsWith("u:") && m?.exact == true }) {
                         rebuild()
                         // Le film reconnu réutilise la fiche déjà trouvée.
-                        val lib = state.value.library
+                        val lib = state.value.all
                         edit { d -> d.copy(metas = d.metas + found.mapNotNull { (id, m) ->
                             if (id.startsWith("u:") && m?.exact == true) lib.movieOf(id.drop(2))?.let { it.id to m } else null
                         }) }

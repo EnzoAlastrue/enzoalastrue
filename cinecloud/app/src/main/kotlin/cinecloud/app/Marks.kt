@@ -24,13 +24,14 @@ val LocalMarks = compositionLocalOf<Marks?> { null }
 
 /** Fournit [LocalMarks] et ouvre la fenêtre des catégories. */
 @Composable
-fun MarksHost(data: UserData, repo: Repo, content: @Composable () -> Unit) {
+fun MarksHost(state: State, repo: Repo, content: @Composable () -> Unit) {
     var saving by remember { mutableStateOf<Mark?>(null) }
-    val marks = remember(data.likes, data.lists, repo) { Marks(data.likes, data.lists, repo::toggleLike) { saving = it } }
+    val marks = remember(state.data.likes, state.lists, repo) { Marks(state.data.likes, state.lists, repo::toggleLike) { saving = it } }
+    LaunchedEffect(state.locked) { if (state.locked) saving = null }
     CompositionLocalProvider(LocalMarks provides marks, content = content)
     saving?.let { m ->
         AlertDialog({ saving = null }, title = { Text("Enregistrer dans…") },
-            text = { SaveForm(m, data.lists) { repo.toggleInList(m, it) } },
+            text = { SaveForm(m, state.lists) { repo.toggleInList(m, it) } },
             confirmButton = { TextButton({ saving = null }) { Text("Terminé") } })
     }
 }

@@ -110,7 +110,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         setContent {
             AppTheme {
                 val state by repo.state.collectAsStateWithLifecycle()
-                MarksHost(state.data, repo) {
+                HideFromRecents(state)
+                MarksHost(state, repo) {
                     PlayerScreen(ui, this, video) {
                         val mark = remember(ui.file, state.library) { ui.file?.let(state::mark) }
                         if (mark != null) { LikeButton(mark, icon = 24.dp); SaveButton(mark, icon = 24.dp) }
@@ -126,6 +127,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             if (f == null) finish() else open(f)
         }
         lifecycleScope.launch { repo.streamErrors.collect { ui.error = it; ui.buffering = false } }
+        // Verrouillé entre-temps : cette vidéo n'a plus le droit d'être à l'écran.
+        lifecycleScope.launch { repo.state.collect { s -> if (s.locked && file?.let { s.library.find(it.handle) == null } == true) finish() } }
         lifecycleScope.launch { while (isActive) { delay(5000); if (player.isPlaying) save() } }
     }
 

@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import cinecloud.core.BlockReader
 import cinecloud.core.MegaFile
+import cinecloud.core.Nsfw
 import cinecloud.core.StreamServer
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -114,6 +115,30 @@ class Previews(
         } finally {
             _preparing.value = null
         }
+    }
+
+    /**
+     * Fait regarder par l'IA les aperçus déjà prêts, sans rien télécharger, et attend les suivants. [found] reçoit le
+     * nombre d'images NSFW ([Nsfw.MANY] au plus), ou -1 si la vidéo n'a pas d'image. Faux si l'IA ne démarre pas ici.
+     */
+    suspend fun inspect(files: List<MegaFile>, found: (MegaFile, Int) -> Unit): Boolean = withContext(Dispatchers.Default) {
+        if (files.isEmpty()) return@withContext true
+        val eye = try { Eye(context) } catch (e: Exception) { return@withContext false } catch (e: LinkageError) { return@withContext false }
+        eye.use {
+            var left = files
+            while (true) {
+                left = left.filter { f ->
+                    ensureActive()
+                    if (!vault.has(f.handle)) return@filter true
+                    val images = vault.readBytes(f.handle)?.let { runCatching { unpack(it) }.getOrNull() }.orEmpty()
+                    found(f, if (images.isEmpty()) -1 else images.asSequence().filter(eye::nsfw).take(Nsfw.MANY).count())
+                    false
+                }
+                if (left.isEmpty()) break
+                delay(10_000)
+            }
+        }
+        true
     }
 
     fun clear() { account++; memory.evictAll(); vault.clear(); oldVault?.clear() }

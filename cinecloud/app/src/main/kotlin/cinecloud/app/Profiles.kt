@@ -63,12 +63,15 @@ class Profiles(
 
     /** Retour à « Qui regarde ? ». */
     fun leave() {
-        _state.value.current?.previews?.rest()
+        _state.value.current?.run { previews?.rest(); repo.lock() }
         _state.update { it.copy(current = null) }
     }
 
     /** À l'ouverture de l'appli : on redemande qui regarde, sauf s'il n'y a qu'un profil. */
-    fun restart() { if (_state.value.list.size > 1) leave() }
+    fun restart() { if (_state.value.list.size > 1) leave() else lock() }
+
+    /** Redemande le code PIN, s'il y en a un. */
+    fun lock() { _state.value.current?.repo?.lock() }
 
     /** Crée le profil et l'ouvre : il reste à connecter son compte MEGA. */
     suspend fun add(name: String, color: Int) = withContext(scope.coroutineContext.minusKey(Job)) {

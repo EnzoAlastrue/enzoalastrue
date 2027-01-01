@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -29,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -61,6 +63,7 @@ sealed interface Screen {
     data class ListOf(val name: String?) : Screen
     data object Search : Screen
     data object Settings : Screen
+    data class Pin(val why: PinFor) : Screen
 }
 
 /** Fichiers à corriger, avec les valeurs de départ du formulaire. */
@@ -71,7 +74,7 @@ fun Root(state: State, repo: Repo, profile: Profile? = null, leave: () -> Unit =
     when {
         !state.loaded -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
         !state.loggedIn -> LoginScreen(state.message, profile, leave, repo::login)
-        else -> MarksHost(state.data, repo) { Browser(state, repo, profile, leave, onPlay) }
+        else -> MarksHost(state, repo) { Browser(state, repo, profile, leave, onPlay) }
     }
 }
 
@@ -124,9 +127,16 @@ private fun Browser(state: State, repo: Repo, profile: Profile?, leave: () -> Un
     var removing by remember { mutableStateOf<String?>(null) }
     val open: (Screen) -> Unit = { stack.add(it) }
     val back: () -> Unit = { stack.removeLastOrNull() }
+    val unlock = { open(Screen.Pin(PinFor.UNLOCK)) }
     val previews = LocalPreviews.current
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(state.message) { state.message?.let { snack.showSnackbar(it); repo.say(null) } }
+    // Garde la position dans les listes quand on ouvre un dossier puis qu'on revient.
+    val places = rememberSaveableStateHolder()
+    LaunchedEffect(state.locked) {
+        // Rien de ce qui était ouvert ou cherché ne doit rester derrière le verrou.
+        if (state.locked) { stack.clear(); fix = null; removing = null; places.removeState(Screen.Search.toString()) }
+    }
     BackHandler(stack.isNotEmpty() || tab != 0) { if (stack.isNotEmpty()) back() else tab = 0 }
 
     val owner = LocalLifecycleOwner.current
@@ -135,9 +145,15 @@ private fun Browser(state: State, repo: Repo, profile: Profile?, leave: () -> Un
     val reels = remember(state.reels) { order.update(state.reels) }
     val watching = tab == 4 && stack.isEmpty() && reels.isNotEmpty()
     if (watching) LaunchedEffect(repo) { repo.streamErrors.collect { repo.say(it) } }
-    LaunchedEffect(previews, ready, state.needPreview, watching) {
+    val wanted = if (state.data.pin == null) state.needPreview else state.needLook
+    LaunchedEffect(previews, ready, wanted, watching) {
         // Suspendu pendant la lecture d'un film ou des reels, pour leur laisser toute la connexion.
-        if (previews != null && ready && !watching) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { previews.prepare(state.needPreview) }
+        if (previews != null && ready && !watching) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { previews.prepare(wanted) }
+    }
+    LaunchedEffect(previews, ready, state.needLook, watching) {
+        if (previews != null && ready && !watching) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (!previews.inspect(state.needLook.filterNot(repo::knowsLook), repo::setLook)) repo.say("L'analyse des images ne marche pas sur ce téléphone. Les vidéos inconnues restent cachées.")
+        }
     }
     val preparing = previews?.preparing?.collectAsStateWithLifecycle()?.value
     var skipped by remember { mutableStateOf(false) }
@@ -157,12 +173,20 @@ private fun Browser(state: State, repo: Repo, profile: Profile?, leave: () -> Un
         is Screen.SeriesInfo -> series == null
         is Screen.VideoFolder -> videos == null
         is Screen.MovieFolder -> films == null
-        is Screen.ListOf -> top.name != null && top.name !in state.data.lists
+        is Screen.ListOf -> top.name != null && top.name !in state.lists
         else -> false
     }
     LaunchedEffect(top, gone) { if (gone) back() }
-    // Garde la position dans les listes quand on ouvre un dossier puis qu'on revient.
-    val places = rememberSaveableStateHolder()
+    /** Ce que l'œil du haut montre ou cache sans le code : sa clé, son nom et ses vidéos. */
+    val eye = remember(top, state.all) {
+        when {
+            movie != null -> Triple(movie.id, state.title(movie), movie.files)
+            series != null -> Triple(series.id, state.title(series), series.files)
+            videos != null -> Triple(Nsfw.folderKey(videos.path), videos.name, videos.everything())
+            films != null -> Triple(Nsfw.folderKey(films.path), films.name, films.everything().flatMap { it.files })
+            else -> null
+        }
+    }
     val fixFile: (MegaFile) -> Unit = { f ->
         val p = NameParser.parse(f.path) as? Parsed.Movie
         fix = Fix(listOf(f.handle), f.name, Override(p?.title ?: f.name, p?.year))
@@ -172,13 +196,23 @@ private fun Browser(state: State, repo: Repo, profile: Profile?, leave: () -> Un
         snackbarHost = { SnackbarHost(snack) },
         topBar = {
             if (!watching) TopAppBar(
-                title = { Text(when (top) { null -> "CinéCloud"; Screen.Search -> "Recherche"; Screen.Settings -> "Réglages"
+                title = { Text(when (top) { null -> "CinéCloud"; Screen.Search -> "Recherche"; Screen.Settings -> "Réglages"; is Screen.Pin -> "Code PIN"
                     is Screen.VideoFolder -> videos?.name.orEmpty(); is Screen.MovieFolder -> films?.name.orEmpty()
                     Screen.Lists -> "Mes listes"; Screen.ReelGrid -> "Reels"; is Screen.ListOf -> top.name ?: LIKES; else -> "" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { if (top != null) IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
                 actions = {
                     if (top is Screen.ListOf && top.name != null) IconButton({ removing = top.name }) { Icon(Icons.Default.Delete, "Supprimer la catégorie") }
+                    if (eye != null && state.data.pin != null && !state.locked) {
+                        val (key, name, files) = eye
+                        val shown = files.any { state.safe.find(it.handle) != null }
+                        IconButton({
+                            repo.setHidden(key, shown)
+                            repo.say(if (shown) "« $name » sera caché sans le code." else "« $name » restera visible sans le code.")
+                        }) { Icon(if (shown) Icons.Default.Visibility else Icons.Default.VisibilityOff, if (shown) "Cacher sans le code" else "Montrer sans le code") }
+                    }
                     if (top == null) {
+                        if (state.locked) IconButton(unlock) { Icon(Icons.Default.Lock, "Déverrouiller") }
+                        else if (state.data.pin != null) IconButton(repo::lock) { Icon(Icons.Default.LockOpen, "Verrouiller") }
                         IconButton({ open(Screen.Lists) }) { Icon(Icons.Default.FavoriteBorder, "Mes listes") }
                         IconButton({ open(Screen.Search) }) { Icon(Icons.Default.Search, "Rechercher") }
                         IconButton({ open(Screen.Settings) }) { Icon(Icons.Default.Settings, "Réglages") }
@@ -211,20 +245,22 @@ private fun Browser(state: State, repo: Repo, profile: Profile?, leave: () -> Un
             top == Screen.Lists -> ListsScreen(state, body, open)
             top is Screen.ListOf -> ListScreen(state, top.name, body, open, onPlay)
             top == Screen.Search -> SearchScreen(state, body, open, onPlay)
-            top == Screen.Settings -> SettingsScreen(state, repo, body, repo::setTmdbKey) { repo.logout(); previews?.clear() }
+            top is Screen.Pin -> PinScreen(top.why, state.data, repo, body, back)
+            top == Screen.Settings -> SettingsScreen(state, repo, body, open, repo::setTmdbKey) { repo.logout(); previews?.clear() }
             watching -> ReelsFeed(state, reels, order, Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding()), onPlay) { open(Screen.ReelGrid) }
             else -> PullToRefreshBox(state.refreshing, { repo.refresh() }, body) {
                 val lib = state.library
                 val empty = lib.movies.isEmpty() && lib.series.isEmpty() && lib.unsorted.isEmpty()
+                @Composable fun none(text: String) = if (state.locked) LockedMessage(unlock) else Message(text)
                 when {
-                    empty -> Message(if (state.refreshing) "Lecture de ton cloud MEGA…" else "Aucune vidéo trouvée. Tire vers le bas pour actualiser.")
+                    empty -> none(if (state.refreshing) "Lecture de ton cloud MEGA…" else "Aucune vidéo trouvée. Tire vers le bas pour actualiser.")
                     tab == 0 -> HomeTab(state, open, onPlay, repo::dismiss)
-                    tab == 1 -> if (lib.movies.isEmpty()) Message("Aucun film reconnu.") else MovieFolderGrid(state, lib.movieFolders, Modifier.fillMaxSize(), open)
-                    tab == 2 -> if (lib.series.isEmpty()) Message("Aucune série reconnue.") else PosterGrid {
+                    tab == 1 -> if (lib.movies.isEmpty()) none("Aucun film reconnu.") else MovieFolderGrid(state, lib.movieFolders, Modifier.fillMaxSize(), open)
+                    tab == 2 -> if (lib.series.isEmpty()) none("Aucune série reconnue.") else PosterGrid {
                         items(lib.series, key = { it.id }) { SeriesCard(state, it, open) }
                     }
-                    tab == 4 -> Message("Aucune vidéo de moins d'une minute pour l'instant. Les durées manquantes se complètent pendant la préparation des aperçus.")
-                    else -> if (lib.unsorted.isEmpty()) Message("Aucune autre vidéo.")
+                    tab == 4 -> none("Aucune vidéo de moins d'une minute pour l'instant. Les durées manquantes se complètent pendant la préparation des aperçus.")
+                    else -> if (lib.unsorted.isEmpty()) none("Aucune autre vidéo.")
                         else VideoFolderGrid(lib.videoFolders, Modifier.fillMaxSize(), open, onPlay, fixFile)
                 }
             }
@@ -268,9 +304,9 @@ fun HomeTab(state: State, open: (Screen) -> Unit, onPlay: (MegaFile) -> Unit, on
                 }
             }
         }
-        if (state.data.likes.isNotEmpty() || state.data.lists.isNotEmpty()) item {
+        if (state.data.likes.isNotEmpty() || state.lists.isNotEmpty()) item {
             Shelf("Mes listes") {
-                items(listOf(null) + state.data.lists.keys, key = { it ?: "" }) { ListCard(state, it, open, Modifier.width(160.dp)) }
+                items(listOf(null) + state.lists.keys, key = { it ?: "" }) { ListCard(state, it, open, Modifier.width(160.dp)) }
             }
         }
         if (lib.movies.isNotEmpty()) item {
@@ -469,7 +505,7 @@ private fun ReelCard(state: State, f: MegaFile, onPlay: (MegaFile) -> Unit) = Co
 
 @Composable
 private fun ListCard(state: State, name: String?, open: (Screen) -> Unit, modifier: Modifier = Modifier) {
-    val ids = if (name == null) state.data.likes else state.data.lists[name].orEmpty()
+    val ids = if (name == null) state.data.likes else state.lists[name].orEmpty()
     val entries = remember(ids, state.library) { state.entries(ids) }
     FolderCard(name ?: LIKES, "${entries.size}" + if (entries.size > 1) " éléments" else " élément", 16f / 9, { open(Screen.ListOf(name)) }, modifier,
         if (name == null) Icons.Default.Favorite else Icons.Default.Bookmark) {
@@ -485,7 +521,7 @@ private fun ListCard(state: State, name: String?, open: (Screen) -> Unit, modifi
 
 @Composable
 private fun ListsScreen(state: State, modifier: Modifier, open: (Screen) -> Unit) = PosterGrid(modifier, 160.dp) {
-    items(listOf(null) + state.data.lists.keys, key = { it ?: "" }) { ListCard(state, it, open) }
+    items(listOf(null) + state.lists.keys, key = { it ?: "" }) { ListCard(state, it, open) }
     item(span = { GridItemSpan(maxLineSpan) }) {
         Text("Pour créer une catégorie, touche le marque-page d'une vidéo.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }
@@ -493,7 +529,7 @@ private fun ListsScreen(state: State, modifier: Modifier, open: (Screen) -> Unit
 
 @Composable
 private fun ListScreen(state: State, name: String?, modifier: Modifier, open: (Screen) -> Unit, onPlay: (MegaFile) -> Unit) {
-    val ids = if (name == null) state.data.likes else state.data.lists[name].orEmpty()
+    val ids = if (name == null) state.data.likes else state.lists[name].orEmpty()
     val entries = remember(ids, state.library) { state.entries(ids) }
     if (entries.isEmpty()) Box(modifier) { Message(if (name == null) "Touche le cœur d'une vidéo pour la retrouver ici." else "Cette catégorie est vide.") }
     else PosterGrid(modifier) {
@@ -574,7 +610,7 @@ private fun BackupSection(repo: Repo) {
 }
 
 @Composable
-private fun SettingsScreen(state: State, repo: Repo, modifier: Modifier, saveKey: (String) -> Unit, logout: () -> Unit) {
+private fun SettingsScreen(state: State, repo: Repo, modifier: Modifier, open: (Screen) -> Unit, saveKey: (String) -> Unit, logout: () -> Unit) {
     var key by remember { mutableStateOf(state.data.tmdbKey) }
     var confirm by remember { mutableStateOf(false) }
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -583,6 +619,17 @@ private fun SettingsScreen(state: State, repo: Repo, modifier: Modifier, saveKey
         OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("Clé TMDB") }, singleLine = true)
         Button({ saveKey(key) }, enabled = key.trim() != state.data.tmdbKey) { Text("Enregistrer la clé") }
         Text("This product uses the TMDB API but is not endorsed or certified by TMDB.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        HorizontalDivider(Modifier.padding(vertical = 12.dp))
+        val on = state.data.pin != null
+        val toggle = { open(Screen.Pin(if (on) PinFor.REMOVE else PinFor.CREATE)) }
+        Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch) { toggle() }, verticalAlignment = Alignment.CenterVertically) {
+            Text("Code PIN", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            Switch(on, null)
+        }
+        Text("Sans le code, seules les vidéos tout public restent visibles. L'appli fait le tri toute seule en regardant les titres et les images, directement sur ton téléphone.")
+        val left = remember(state.needLook, state.looks) { state.needLook.count { it.handle !in state.looks } }
+        if (left > 0) Text("Analyse en cours, vidéos restantes : $left. Elles restent cachées en attendant. Garde l'appli ouverte.", color = MaterialTheme.colorScheme.primary)
+        if (on) Text("Une erreur de tri ? Déverrouille, ouvre la fiche ou le dossier, puis touche l'œil en haut.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
         BackupSection(repo)
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
